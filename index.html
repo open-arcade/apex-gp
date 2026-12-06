@@ -491,18 +491,32 @@ function scrape(c,dt){if(Math.abs(c.v)<5)return;const s=Math.sin(c.th),co=Math.c
 function respawn(c){const p=T.pts[c.i],t=T.tan[c.i];c.x=p.x;c.z=p.z;c.th=Math.atan2(t.x,t.z);c.v=c.vl=c.w=0;c.dmg=0;c.stk=0;c.off=0;c.inv=true;softReset(c);for(const p of c.m.userData.parts){D=D.filter(d=>d.m!==p);if(p.parent!==c.m){c.m.add(p);p.rotation.order='XYZ';p.position.copy(p.userData.hp);p.rotation.set(0,0,0);if(p.userData.sp)p.userData.sp.rotation.set(0,0,0)}}c.sgp=c.sgr=0}
 function imp(c,Px,Pz,rx,rz){const X=vx(c)+Px,Z=vz(c)+Pz;c.w=clamp(c.w+(rz*Px-rx*Pz)/2.6,-8,8);setV(c,X,Z)}
 const pv=(c,rx,rz)=>[vx(c)+c.w*rz,vz(c)-c.w*rx];
-function collide(){for(let it=0;it<2;it++)for(let a=0;a<cars.length;a++)for(let b=a+1;b<cars.length;b++){const A=cars[a],B=cars[b];if(A.remote||B.remote||(A.x-B.x)**2+(A.z-B.z)**2>64)continue;const aa=A.ai&&B.ai&&!A.wasMe&&!B.wasMe;
- for(let i=0;i<3;i++)for(let k=0;k<3;k++){
-  const ax=A.x+Math.sin(A.th)*CZ[i],az=A.z+Math.cos(A.th)*CZ[i],bx=B.x+Math.sin(B.th)*CZ[k],bz=B.z+Math.cos(B.th)*CZ[k],dx=bx-ax,dz=bz-az,d=Math.hypot(dx,dz);
-  if(d>=2.4||d<.01)continue;
-  const nx=dx/d,nz=dz/d,pen=(2.4-d)*.5,mx=(ax+bx)/2,mz=(az+bz)/2,rax=mx-A.x,raz=mz-A.z,rbx=mx-B.x,rbz=mz-B.z;
-  A.x-=nx*pen;A.z-=nz*pen;B.x+=nx*pen;B.z+=nz*pen;
-  let [pax,paz]=pv(A,rax,raz),[pbx,pbz]=pv(B,rbx,rbz);const vn=(pbx-pax)*nx+(pbz-paz)*nz;
-  if(vn>=0){if(clock-(A.skT||-1)>.06){A.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,1,5)}continue}
-  const ca=raz*nx-rax*nz,cb=rbz*nx-rbx*nz,j=-1.25*vn*(aa?.55:1)/(2+(ca*ca+cb*cb)/2.6);imp(A,-j*nx,-j*nz,rax,raz);imp(B,j*nx,j*nz,rbx,rbz);if(clock-(A.skT||-1)>.04){A.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,Math.min(20,3+(j*2|0)),6+j)}
-  const tx=-nz,tz=nx;[pax,paz]=pv(A,rax,raz);[pbx,pbz]=pv(B,rbx,rbz);
-  const vt=(pbx-pax)*tx+(pbz-paz)*tz,ta=raz*tx-rax*tz,tb=rbz*tx-rbx*tz,jt=clamp(-vt/(2+(ta*ta+tb*tb)/2.6),-.35*j,.35*j);
-  imp(A,-jt*tx,-jt*tz,rax,raz);imp(B,jt*tx,jt*tz,rbx,rbz);hit(A,aa?j*.5:j,mx,mz,i==2,-nx,-nz);hit(B,aa?j*.5:j,mx,mz,k==2,nx,nz)}}}
+function collide(){for(let it=0;it<2;it++)for(let a=0;a<cars.length;a++)for(let b=a+1;b<cars.length;b++){const A=cars[a],B=cars[b];
+  // Human drivers never collide with one another. AI collisions remain enabled.
+  if((A.human&&B.human)||(A.x-B.x)**2+(A.z-B.z)**2>64)continue;
+  // Remote cars are snapshots. Resolve the collision only on the locally simulated
+  // car(s): this works both for a guest hitting a remote AI and the host's AI
+  // reacting to a remote human player's position.
+  const moveA=!A.remote,moveB=!B.remote;if(!moveA&&!moveB)continue;
+  const aa=A.ai&&B.ai&&!A.wasMe&&!B.wasMe;
+  for(let i=0;i<3;i++)for(let k=0;k<3;k++){
+   const ax=A.x+Math.sin(A.th)*CZ[i],az=A.z+Math.cos(A.th)*CZ[i],bx=B.x+Math.sin(B.th)*CZ[k],bz=B.z+Math.cos(B.th)*CZ[k],dx=bx-ax,dz=bz-az,d=Math.hypot(dx,dz);
+   if(d>=2.4||d<.01)continue;
+   const nx=dx/d,nz=dz/d,pen=(2.4-d)*.5,mx=(ax+bx)/2,mz=(az+bz)/2,rax=mx-A.x,raz=mz-A.z,rbx=mx-B.x,rbz=mz-B.z;
+   const correction=moveA&&moveB?pen:pen*2;
+   if(moveA){A.x-=nx*correction;A.z-=nz*correction}if(moveB){B.x+=nx*correction;B.z+=nz*correction}
+   let [pax,paz]=pv(A,rax,raz),[pbx,pbz]=pv(B,rbx,rbz);const vn=(pbx-pax)*nx+(pbz-paz)*nz;
+   const fx=moveA?A:B;
+   if(vn>=0){if(clock-(fx.skT||-1)>.06){fx.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,1,5)}continue}
+   const ca=raz*nx-rax*nz,cb=rbz*nx-rbx*nz,den=(moveA?1+ca*ca/2.6:0)+(moveB?1+cb*cb/2.6:0),j=-1.25*vn*(aa?.55:1)/den;
+   if(moveA)imp(A,-j*nx,-j*nz,rax,raz);if(moveB)imp(B,j*nx,j*nz,rbx,rbz);
+   if(clock-(fx.skT||-1)>.04){fx.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,Math.min(20,3+(j*2|0)),6+j)}
+   const tx=-nz,tz=nx;[pax,paz]=pv(A,rax,raz);[pbx,pbz]=pv(B,rbx,rbz);
+   const vt=(pbx-pax)*tx+(pbz-paz)*tz,ta=raz*tx-rax*tz,tb=rbz*tx-rbx*tz,tden=(moveA?1+ta*ta/2.6:0)+(moveB?1+tb*tb/2.6:0),jt=clamp(-vt/tden,-.35*j,.35*j);
+   if(moveA)imp(A,-jt*tx,-jt*tz,rax,raz);if(moveB)imp(B,jt*tx,jt*tz,rbx,rbz);
+   if(moveA)hit(A,aa?j*.5:j,mx,mz,i==2,-nx,-nz);if(moveB)hit(B,aa?j*.5:j,mx,mz,k==2,nx,nz)
+  }
+ }}
 const rank=()=>cars.slice().sort((a,b)=>(b.fin?1e9-b.ft:b.prog)-(a.fin?1e9-a.ft:a.prog));
 
 function start(){
@@ -511,7 +525,7 @@ function start(){
  build(TR[ti]);$('menu').classList.add('hide');$('res').classList.add('hide');$('hud').classList.remove('hide');
  const slots=NET.active?8:(mode==='race'?8:1);let ai=1;
  for(let s=0;s<slots;s++){const isMe=NET.active?s===NET.slot:(mode==='tt'||s===5),isHuman=NET.active&&NET.humanSlots.includes(s),j=isMe?0:ai++,row=s>>1,i=N-(3+row*2),p=T.pts[i],t=T.tan[i],off=s&1?3.5:-3.5;
-  const c={m:isMe?mkCar(LV[0],LV[1],LV[2]):mkCar(isHuman?new THREE.Color().setHSL((s%12)/12,.85,.5).getHex():COL[j],null,null,true),j,name:NET.active?(NET.players.find(q=>q.slot===s)?.name||('AI Driver '+(s+1))):NM[j],ai:!isMe&&!isHuman,remote:NET.active&&!isMe&&(!NET.isHost||isHuman),slot:s,x:p.x-t.z*off,z:p.z+t.x*off,th:Math.atan2(t.x,t.z),v:0,vl:0,w:0,y:T.y[i],rl:0,rv:0,sgp:0,sgr:0,pt:0,dmg:0,stk:0,sh:0,s:0,sl:0,i,prog:i-N,cl:-1,lat:off,sm:0,off,lane:off,thr:0,brk:0,steer:0,last:Infinity,best:Infinity,lapStart:0,fin:false,ft:0,skill:df*(.985+Math.random()*.03)};
+  const c={m:isMe?mkCar(LV[0],LV[1],LV[2]):mkCar(isHuman?new THREE.Color().setHSL((s%12)/12,.85,.5).getHex():COL[j],null,null,true),j,name:NET.active?(NET.players.find(q=>q.slot===s)?.name||('AI Driver '+(s+1))):NM[j],ai:!isMe&&!isHuman,human:NET.active&&(isMe||isHuman),remote:NET.active&&!isMe&&(!NET.isHost||isHuman),slot:s,x:p.x-t.z*off,z:p.z+t.x*off,th:Math.atan2(t.x,t.z),v:0,vl:0,w:0,y:T.y[i],rl:0,rv:0,sgp:0,sgr:0,pt:0,dmg:0,stk:0,sh:0,s:0,sl:0,i,prog:i-N,cl:-1,lat:off,sm:0,off,lane:off,thr:0,brk:0,steer:0,last:Infinity,best:Infinity,lapStart:0,fin:false,ft:0,skill:df*(.985+Math.random()*.03)};
   shadowize(c.m);c.fw=c.m.userData.fw;c.wh=c.m.userData.wh;c.sb=c.m.userData.sb;c.def=c.m.userData.def;c.m.position.set(c.x,c.y,c.z);c.m.rotation.y=c.th;W.add(c.m);cars.push(c);if(isMe)me=c}
  G=mode==='tt'?loadG():null;gh=null;if(G)mkGhost();PS.l.fill(0);state='cd';cd=3;clock=0;snap=true;camTh=me.th;audioInit()}
 let resSig='';
@@ -707,8 +721,10 @@ function mirrorsRender(c,on,skip){
  R.setRenderTarget(c.mrs.rt[i]);R.render(S,cm);R.setRenderTarget(null);
  gl.forEach(g=>g.visible=true);R.shadowMap.autoUpdate=sa}
 function loop(now){requestAnimationFrame(loop);const raw=now-last,dt=Math.max(0,Math.min(.033,raw/1000));last=now;drs(raw);
- if(SP&&SP.race&&state!=='menu'&&!paused){SPfe+=(Math.min(raw,100)-SPfe)*.04;if(++SPn>=90){SPn=0;if(SPfe>27&&SPq<3){SPq++;if(SPq>=2){DR.max=Math.min(DR.max,SPq===2?1:.8);DR.s=Math.min(DR.s,DR.max);R.setPixelRatio(DR.s)}}}}
- if(!paused){const rt=Math.min(.1,raw/1000);if(SP&&SP.race&&rt>.034){let rm=rt;while(rm>1e-4){const d=Math.min(.033,rm);update(d);rm-=d}}else update(dt)}else if(gn){gn.gain.value=0;gn2.gain.value=0;GG.gain.value=0;KG.gain.value=0;if(XG)XG.gain.value=0}SKY.position.copy(cam.position);if(me&&state!=='menu'){sun.position.set(me.x+130,me.y+230,me.z+90);sun.target.position.set(me.x,me.y,me.z)}else if(SC){sun.position.set(SC.position.x+130,SC.position.y+230,SC.position.z+90);sun.target.position.copy(SC.position)}if(state==='lobby')lobbyRender();else if(SP&&SP.race&&state!=='menu')splitRender();else{mirrorsRender();R.render(S,cam)}}
+ const backgroundHost=!!(document.hidden&&typeof NET!=='undefined'&&NET.active&&NET.isHost);
+ if(SP&&SP.race&&state!=='menu'&&!paused&&!backgroundHost){SPfe+=(Math.min(raw,100)-SPfe)*.04;if(++SPn>=90){SPn=0;if(SPfe>27&&SPq<3){SPq++;if(SPq>=2){DR.max=Math.min(DR.max,SPq===2?1:.8);DR.s=Math.min(DR.s,DR.max);R.setPixelRatio(DR.s)}}}}
+ if(!paused&&!backgroundHost){const rt=Math.min(.1,raw/1000);if(SP&&SP.race&&rt>.034){let rm=rt;while(rm>1e-4){const d=Math.min(.033,rm);update(d);rm-=d}}else update(dt)}else if(paused&&gn){gn.gain.value=0;gn2.gain.value=0;GG.gain.value=0;KG.gain.value=0;if(XG)XG.gain.value=0}
+ if(backgroundHost)return;SKY.position.copy(cam.position);if(me&&state!=='menu'){sun.position.set(me.x+130,me.y+230,me.z+90);sun.target.position.set(me.x,me.y,me.z)}else if(SC){sun.position.set(SC.position.x+130,SC.position.y+230,SC.position.z+90);sun.target.position.copy(SC.position)}if(state==='lobby')lobbyRender();else if(SP&&SP.race&&state!=='menu')splitRender();else{mirrorsRender();R.render(S,cam)}}
 
 addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();
  if(state==='menu'||state==='lobby')return;
@@ -1107,6 +1123,10 @@ build(TR[0]);sel();requestAnimationFrame(loop);
 #mp-roster{list-style:none;padding:0;margin:12px 0}#mp-roster li{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #b5b9b5;font-weight:600}
 #mp-status{min-height:20px;font-size:13px;color:#a52a2a;margin-top:10px}#mp-status.ok{color:#176b3b}
 #mp-race-hud{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:12;padding:6px 12px;background:#15181be8;color:#ffd21f;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.08em;pointer-events:none}
+#mp-restart-prompt{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(4,7,10,.78);font-family:Barlow,system-ui,sans-serif;color:#15181b}
+#mp-restart-prompt.hidden{display:none!important}#mp-restart-card{width:min(440px,100%);padding:26px;background:#dfe1dc;box-shadow:0 22px 80px #000b;border-top:5px solid #ffd21f}
+#mp-restart-kicker,.mp-restart-kicker{font-size:11px;font-weight:800;letter-spacing:.18em;color:#686e73}#mp-restart-card h2{margin:8px 0 10px;font:800 38px/.95 "Barlow Condensed",sans-serif;text-transform:uppercase}#mp-restart-message{margin:0;color:#50565b;font-size:15px}
+#mp-restart-actions{display:flex;gap:8px;margin-top:22px}#mp-restart-actions button{flex:1;padding:13px 10px;border:2px solid #15181b;background:#15181b;color:#ffd21f;font:800 14px "Barlow Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}#mp-restart-actions button.secondary{background:transparent;color:#15181b}
 </style>
 <div id="mp-panel" class="hidden"><div id="mp-card">
  <h2>Apex GP<br>Online</h2><p>Private races for up to eight drivers. AI fills the remaining grid positions.</p>
@@ -1118,10 +1138,15 @@ build(TR[0]);sel();requestAnimationFrame(loop);
  <div id="mp-status" role="status"> </div>
  <div id="mp-actions"><button id="mp-close" class="secondary">Close</button></div>
 </div></div><div id="mp-race-hud" class="hidden">ONLINE RACE</div>
+<div id="mp-restart-prompt" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mp-restart-title">
+ <div id="mp-restart-card"><div class="mp-restart-kicker">ROOM REQUEST</div><h2 id="mp-restart-title">Restart requested</h2><p id="mp-restart-message">A player has requested a restart.</p>
+  <div id="mp-restart-actions"><button id="mp-restart-yes">Restart for everyone</button><button id="mp-restart-no" class="secondary">Decline</button></div>
+ </div>
+</div>
 <script>
 /* Apex GP multiplayer client. Configure the deployed Render WebSocket URL below. */
-const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'https://apex-gp-vyim.onrender.com';
-const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0};
+const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'wss://apex-gp-vyim.onrender.com';
+const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0,allowLocalStart:false};
 const mpEl=id=>document.getElementById(id),mpPanel=mpEl('mp-panel');
 function mpShow(view){['mp-home','mp-join-view','mp-lobby-view'].forEach(id=>mpEl(id).classList.toggle('hidden',id!==view));mpEl('mp-status').textContent='';mpEl('mp-status').classList.remove('ok');mpPanel.classList.remove('hidden')}
 function mpStatus(msg,ok=false){mpEl('mp-status').textContent=msg;mpEl('mp-status').classList.toggle('ok',ok)}
@@ -1129,7 +1154,7 @@ function mpName(){return (mpEl('mp-name').value.trim()||'Driver').slice(0,16)}
 function mpSend(data){if(NET.socket&&NET.socket.readyState===WebSocket.OPEN)NET.socket.send(JSON.stringify(data))}
 function mpConnect(action,payload={}){
  if(NET.socket&&NET.socket.readyState===WebSocket.OPEN){mpSend({type:action,...payload});return}
- if(!APEX_MULTIPLAYER_SERVER||APEX_MULTIPLAYER_SERVER.includes('YOUR-RENDER-SERVICE')){mpStatus('Server address not configured yet. Deploy the server and set APEX_MULTIPLAYER_SERVER first.');return}
+ if(!APEX_MULTIPLAYER_SERVER){mpStatus('Multiplayer server address is missing.');return}
  mpStatus('Connecting to multiplayer server…');
  try{NET.socket=new WebSocket(APEX_MULTIPLAYER_SERVER)}catch(e){mpStatus('Could not open the multiplayer connection.');return}
  NET.socket.addEventListener('open',()=>{NET.connected=true;mpSend({type:action,...payload})});
@@ -1143,10 +1168,13 @@ function mpHandle(m){
  if(m.type==='error'){mpStatus(m.message||'Multiplayer error');return}
  if(m.type==='created'||m.type==='joined'){NET.code=m.code;NET.slot=m.slot;NET.isHost=!!m.host;NET.ready=!!m.ready;mpEl('mp-code').textContent=m.code;mpEl('mp-lobby-caption').textContent=NET.isHost?'You are the host. Share this invitation code.':'You joined the private room.';mpShow('mp-lobby-view');mpRoster(m.players);mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready';mpStatus('Room connected.',true)}
  if(m.type==='roster'){mpRoster(m.players);const meP=NET.players.find(p=>p.slot===NET.slot);NET.ready=!!meP?.ready;mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'}
- if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');start();mpStatus('Race started.',true)}
+ if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');mpStartLocal();mpStatus('Race started.',true)}
+ if(m.type==='restart_request'&&NET.active&&NET.isHost){mpQueueRestartRequest(m)}
+ if(m.type==='restart'&&NET.active){mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpStartLocal();toast('Race restarted for everyone.')}
+ if(m.type==='restart_denied'){toast('The host declined the restart request.')}
  if(m.type==='state'&&NET.active&&NET.isHost){const c=cars.find(q=>q.slot===m.slot);if(c&&c.remote)c.netTarget=m.car}
  if(m.type==='world'&&NET.active&&!NET.isHost){for(const q of m.cars||[]){const c=cars.find(x=>x.slot===q.slot);if(c&&c.remote)c.netTarget=q}NET.lastWorld=Date.now()}
- if(m.type==='player_left'){const c=cars.find(q=>q.slot===m.slot);if(c){c.remote=!NET.isHost;c.ai=!!NET.isHost;c.name='AI Driver '+(m.slot+1);c.wasMe=false;c.lane=c.off||0;c.skill=df*.98;}NET.players=m.players||NET.players.filter(p=>p.slot!==m.slot);NET.humanSlots=NET.players.map(p=>p.slot);if(!NET.active)mpRoster(NET.players)}
+ if(m.type==='player_left'){const c=cars.find(q=>q.slot===m.slot);if(c){c.remote=!NET.isHost;c.ai=!!NET.isHost;c.human=false;c.name='AI Driver '+(m.slot+1);c.wasMe=false;c.lane=c.off||0;c.skill=df*.98;}NET.players=m.players||NET.players.filter(p=>p.slot!==m.slot);NET.humanSlots=NET.players.map(p=>p.slot);if(!NET.active)mpRoster(NET.players)}
  if(m.type==='left'){const wasActive=NET.active;NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpEl('mp-race-hud').classList.add('hidden');if(wasActive&&typeof mpOriginalShowMenu==='function')mpOriginalShowMenu();mpShow('mp-home');mpStatus('The host closed the room.')}
 }
 function mpCarState(c){return{x:c.x,y:c.y,z:c.z,th:c.th,v:c.v,vl:c.vl,w:c.w,i:c.i,prog:c.prog,cl:c.cl,fin:c.fin,ft:c.ft,s:c.s,lat:c.lat}}
@@ -1164,8 +1192,54 @@ mpEl('mp-join').addEventListener('click',()=>{const code=mpEl('mp-code-input').v
 mpEl('mp-ready').addEventListener('click',()=>{NET.ready=!NET.ready;mpSend({type:'ready',ready:NET.ready});mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'});
 mpEl('mp-start').addEventListener('click',()=>{if(!NET.isHost)return;mpSend({type:'start',trackIndex:ti,laps:+$('lp').value,df:+$('df').value})});
 mpEl('mp-leave').addEventListener('click',()=>{mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpShow('mp-home')});
+const mpOriginalStart=start;
+function mpStartLocal(){NET.allowLocalStart=true;try{mpOriginalStart()}finally{NET.allowLocalStart=false}}
+start=function(){
+ if(NET.active&&!NET.allowLocalStart){
+  if(paused){paused=false;mpEl('ps').classList.add('hide')}
+  if(NET.isHost){mpSend({type:'restart_room'});toast('Restarting the race for everyone…')}
+  else{mpSend({type:'request_restart'});toast('Restart request sent to the host.')}
+  return;
+ }
+ return mpOriginalStart();
+};
+const mpRestartQueue=[];let mpRestartCurrent=null;
+function mpDisplayRestartRequest(){
+ if(!NET.active||!NET.isHost||mpRestartCurrent||!mpRestartQueue.length)return;
+ mpRestartCurrent=mpRestartQueue.shift();
+ mpEl('mp-restart-message').textContent=mpRestartCurrent.name+' requested a restart. Restart the race for everyone?';
+ mpEl('mp-restart-prompt').classList.remove('hidden');
+}
+function mpQueueRestartRequest(m){
+ if(mpRestartCurrent?.slot===m.slot||mpRestartQueue.some(q=>q.slot===m.slot))return;
+ mpRestartQueue.push({slot:m.slot,name:String(m.name||('Player '+(Number(m.slot)+1)))});
+ mpDisplayRestartRequest();
+}
+mpEl('mp-restart-yes').addEventListener('click',()=>{
+ if(!NET.isHost||!mpRestartCurrent)return;
+ mpRestartCurrent=null;mpRestartQueue.length=0;mpEl('mp-restart-prompt').classList.add('hidden');
+ mpSend({type:'restart_decision',accept:true});
+});
+mpEl('mp-restart-no').addEventListener('click',()=>{
+ if(!NET.isHost||!mpRestartCurrent)return;
+ const request=mpRestartCurrent;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');
+ mpSend({type:'restart_decision',accept:false,requesterSlot:request.slot});mpDisplayRestartRequest();
+});
+// Background tabs throttle requestAnimationFrame. While the host is hidden, keep
+// the authoritative race simulation moving on elapsed-time substeps and relay snapshots.
+let mpBackgroundLast=0;
+setInterval(()=>{
+ if(!NET.active||!NET.isHost||!document.hidden||paused||!me||!cars.length){mpBackgroundLast=0;return;}
+ const now=performance.now();
+ const elapsed=mpBackgroundLast?Math.max(0,Math.min(2,(now-mpBackgroundLast)/1000)):.05;
+ mpBackgroundLast=now;
+ let remaining=elapsed;
+ while(remaining>0){const dt=Math.min(.033,remaining);update(dt);remaining-=dt;}
+ mpTick();
+},50);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){mpBackgroundLast=0;last=performance.now();}});
 const mpOriginalShowMenu=showMenu;
-showMenu=function(){if(NET.active||NET.code)mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpEl('mp-race-hud').classList.add('hidden');mpOriginalShowMenu()};
+showMenu=function(){if(NET.active||NET.code)mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpEl('mp-race-hud').classList.add('hidden');mpOriginalShowMenu()};
 window.addEventListener('beforeunload',()=>{if(NET.socket)NET.socket.close()});
 </script>
 </body></html>
