@@ -106,6 +106,8 @@ h2{font-size:42px;margin:0 0 8px}.rw{display:grid;grid-template-columns:28px 1fr
 #mb{top:calc(8px + env(safe-area-inset-top,0px));padding:5px 9px;font-size:12px}
 }
 @media(pointer:coarse) and (max-width:640px){#tr{top:calc(40px + env(safe-area-inset-top,0px))}}
+/* Keep the pause control clear of the ONLINE RACE indicator. */
+#mb.online{top:calc(48px + env(safe-area-inset-top,0px))}
 .ov{z-index:10}
 #tt{position:fixed;left:50%;top:calc(56px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--y);color:var(--i);padding:8px 16px;font:800 22px "Barlow Condensed",sans-serif;z-index:6;pointer-events:none;white-space:nowrap}
 .tk span{min-width:0}.tk small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -541,7 +543,7 @@ function renderRes(){const L=rank(),sig=L.map(c=>c.name+(c.fin?1:0)).join();if(s
 function finish(){state='done';me.ai=true;me.wasMe=true;me.lane=0;me.skill=.85;resSig='';
  $('res').innerHTML='<div class="card"><h2>Race result</h2><div id="rl"></div><div class="row"><button id="ra" class="pri">Race again</button><button id="mn">Menu</button></div></div>';
  renderRes();$('res').classList.remove('hide');$('ra').onclick=start;$('mn').onclick=showMenu}
-function showMenu(){if(DR.o){DR.max=DR.o;DR.o=0}drsReset();state='menu';SP=null;if(SPsh!=null){sun.castShadow=SPsh;SPsh=null}$('spt').classList.add('hide');$('ctt').classList.add('hide');document.body.classList.remove('spm');lobGo=false;['sph','spdv','spl'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('sp');$('go').textContent='Lights out';$('ww').classList.add('hide');wwT=0;build(TR[ti]);$('hud').classList.add('hide');$('res').classList.add('hide');$('menu').classList.remove('hide');sel()}
+function showMenu(){$('mb').classList.remove('online');if(DR.o){DR.max=DR.o;DR.o=0}drsReset();state='menu';SP=null;if(SPsh!=null){sun.castShadow=SPsh;SPsh=null}$('spt').classList.add('hide');$('ctt').classList.add('hide');document.body.classList.remove('spm');lobGo=false;['sph','spdv','spl'].forEach(i=>$(i).classList.add('hide'));$('menu').classList.remove('sp');$('go').textContent='Lights out';$('ww').classList.add('hide');wwT=0;build(TR[ti]);$('hud').classList.add('hide');$('res').classList.add('hide');$('menu').classList.remove('hide');sel()}
 
 let AC,osc,gn,osc2,gn2,PN1,PN2,GF,GG,KO,KG,NS,XG,XF,XB,XL,XO,XT,XJ,XD,XK;
 function scrapeInit(){try{const sr=AC.sampleRate,mg=v=>{const n=AC.createGain();n.gain.value=v;return n},mb=(t,f,q)=>{const n=AC.createBiquadFilter();n.type=t;n.frequency.value=f;n.Q.value=q;return n},
@@ -1179,7 +1181,7 @@ function mpHandle(m){
  if(m.type==='error'){mpStatus(m.message||'Multiplayer error');return}
  if(m.type==='created'||m.type==='joined'){NET.code=m.code;NET.slot=m.slot;NET.isHost=!!m.host;NET.ready=!!m.ready;mpEl('mp-code').textContent=m.code;mpEl('mp-lobby-caption').textContent=NET.isHost?'You are the host. Share this invitation code.':'You joined the private room.';mpShow('mp-lobby-view');mpRoster(m.players);mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready';mpStatus('Room connected.',true)}
  if(m.type==='roster'){mpRoster(m.players);const meP=NET.players.find(p=>p.slot===NET.slot);NET.ready=!!meP?.ready;mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'}
- if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');mpStartLocal();mpStatus('Race started.',true)}
+ if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');$('mb').classList.add('online');mpStartLocal();mpStatus('Race started.',true)}
  if(m.type==='restart_request'&&NET.active&&NET.isHost){mpQueueRestartRequest(m)}
  if(m.type==='pause_state'&&NET.active){mpApplyPause(!!m.paused);if(m.reason==='host_hidden')toast('Race paused while the host is away.');else if(!m.paused)toast('Race resumed.')}
  if(m.type==='restart'&&NET.active){mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpApplyPause(false);mpStartLocal();toast('Race restarted for everyone.')}
