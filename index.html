@@ -1120,7 +1120,7 @@ build(TR[0]);sel();requestAnimationFrame(loop);
 </div></div><div id="mp-race-hud" class="hidden">ONLINE RACE</div>
 <script>
 /* Apex GP multiplayer client. Configure the deployed Render WebSocket URL below. */
-const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'wss://YOUR-RENDER-SERVICE.onrender.com';
+const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'https://apex-gp-vyim.onrender.com';
 const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0};
 const mpEl=id=>document.getElementById(id),mpPanel=mpEl('mp-panel');
 function mpShow(view){['mp-home','mp-join-view','mp-lobby-view'].forEach(id=>mpEl(id).classList.toggle('hidden',id!==view));mpEl('mp-status').textContent='';mpEl('mp-status').classList.remove('ok');mpPanel.classList.remove('hidden')}
