@@ -177,7 +177,14 @@ const COL=[0xd9161c,0xaab4be,0x1d46b8,0xff8a1f,0x0c8a66,0x7b3fb5,0xf0c419,0x12b5
 const LV=(()=>{try{const a=JSON.parse(localStorage.getItem('apex:lv'));if(Array.isArray(a)&&a.length==3)return a}catch(e){}return[0xd9161c,0x1a1c22,0xf4f4f4]})();COL[0]=LV[0];
 let SC,yaw=.6,spinV=.5,drag=false,moved=0,lx=0,LVo=false,paused=false,VM=1,VE=1,VS=1,hold=false,TS=0;
 try{const a=JSON.parse(localStorage.getItem('apex:vol'));if(Array.isArray(a))[VM,VE,VS]=a}catch(e){}
-function togglePause(){if(state==='menu'||state==='lobby')return;paused=!paused;$('ps').classList.toggle('hide',!paused)}
+function togglePause(){
+ if(state==='menu'||state==='lobby')return;
+ if(typeof NET!=='undefined'&&NET.active){
+  if(!NET.isHost){toast('Only the host can pause an online race.');return}
+  const next=!paused;mpApplyPause(next);mpSend({type:'pause',paused:next});return;
+ }
+ paused=!paused;$('ps').classList.toggle('hide',!paused)
+}
 function rmShow(){if(SC){if(SC.parent)SC.parent.remove(SC);disposeTree(SC);SC=null}}
 function mkShow(){const j=12,p=T.pts[j];SC=mkCar(LV[0],LV[1],LV[2]);SC.position.set(p.x,Math.max(T.y[j-2],T.y[j-1],T.y[j],T.y[j+1],T.y[j+2])+.3,p.z);SC.rotation.y=yaw;{const d=new THREE.Mesh(new THREE.CylinderGeometry(5.4,5.4,.6,56),new THREE.MeshStandardMaterial({color:0x20242a,roughness:.4,metalness:.35})),r=new THREE.Mesh(new THREE.RingGeometry(4.9,5.3,56),new THREE.MeshBasicMaterial({color:0xffd21f,side:THREE.DoubleSide}));d.position.y=-.3;r.rotation.x=-Math.PI/2;r.position.y=.004;SC.add(d,r)}shadowize(SC);W.add(SC)}
 const R=new THREE.WebGLRenderer({canvas:$('c'),antialias:true,stencil:false,powerPreference:'high-performance'});R.setPixelRatio(Math.min(devicePixelRatio||1,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFShadowMap;
@@ -1146,12 +1153,16 @@ build(TR[0]);sel();requestAnimationFrame(loop);
 <script>
 /* Apex GP multiplayer client. Configure the deployed Render WebSocket URL below. */
 const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'wss://apex-gp-vyim.onrender.com';
-const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0,allowLocalStart:false};
+const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0,allowLocalStart:false,requestSeq:0};
 const mpEl=id=>document.getElementById(id),mpPanel=mpEl('mp-panel');
 function mpShow(view){['mp-home','mp-join-view','mp-lobby-view'].forEach(id=>mpEl(id).classList.toggle('hidden',id!==view));mpEl('mp-status').textContent='';mpEl('mp-status').classList.remove('ok');mpPanel.classList.remove('hidden')}
 function mpStatus(msg,ok=false){mpEl('mp-status').textContent=msg;mpEl('mp-status').classList.toggle('ok',ok)}
 function mpName(){return (mpEl('mp-name').value.trim()||'Driver').slice(0,16)}
 function mpSend(data){if(NET.socket&&NET.socket.readyState===WebSocket.OPEN)NET.socket.send(JSON.stringify(data))}
+function mpApplyPause(value){
+ paused=!!value;mpEl('ps').classList.toggle('hide',!paused);
+ if(paused&&gn){gn.gain.value=0;gn2.gain.value=0;GG.gain.value=0;KG.gain.value=0;if(XG)XG.gain.value=0}
+}
 function mpConnect(action,payload={}){
  if(NET.socket&&NET.socket.readyState===WebSocket.OPEN){mpSend({type:action,...payload});return}
  if(!APEX_MULTIPLAYER_SERVER){mpStatus('Multiplayer server address is missing.');return}
@@ -1170,7 +1181,8 @@ function mpHandle(m){
  if(m.type==='roster'){mpRoster(m.players);const meP=NET.players.find(p=>p.slot===NET.slot);NET.ready=!!meP?.ready;mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'}
  if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');mpStartLocal();mpStatus('Race started.',true)}
  if(m.type==='restart_request'&&NET.active&&NET.isHost){mpQueueRestartRequest(m)}
- if(m.type==='restart'&&NET.active){mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpStartLocal();toast('Race restarted for everyone.')}
+ if(m.type==='pause_state'&&NET.active){mpApplyPause(!!m.paused);if(m.reason==='host_hidden')toast('Race paused while the host is away.');else if(!m.paused)toast('Race resumed.')}
+ if(m.type==='restart'&&NET.active){mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpApplyPause(false);mpStartLocal();toast('Race restarted for everyone.')}
  if(m.type==='restart_denied'){toast('The host declined the restart request.')}
  if(m.type==='state'&&NET.active&&NET.isHost){const c=cars.find(q=>q.slot===m.slot);if(c&&c.remote)c.netTarget=m.car}
  if(m.type==='world'&&NET.active&&!NET.isHost){for(const q of m.cars||[]){const c=cars.find(x=>x.slot===q.slot);if(c&&c.remote)c.netTarget=q}NET.lastWorld=Date.now()}
@@ -1193,10 +1205,9 @@ mpEl('mp-ready').addEventListener('click',()=>{NET.ready=!NET.ready;mpSend({type
 mpEl('mp-start').addEventListener('click',()=>{if(!NET.isHost)return;mpSend({type:'start',trackIndex:ti,laps:+$('lp').value,df:+$('df').value})});
 mpEl('mp-leave').addEventListener('click',()=>{mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpShow('mp-home')});
 const mpOriginalStart=start;
-function mpStartLocal(){NET.allowLocalStart=true;try{mpOriginalStart()}finally{NET.allowLocalStart=false}}
+function mpStartLocal(){NET.allowLocalStart=true;mpApplyPause(false);try{mpOriginalStart()}finally{NET.allowLocalStart=false}}
 start=function(){
  if(NET.active&&!NET.allowLocalStart){
-  if(paused){paused=false;mpEl('ps').classList.add('hide')}
   if(NET.isHost){mpSend({type:'restart_room'});toast('Restarting the race for everyone…')}
   else{mpSend({type:'request_restart'});toast('Restart request sent to the host.')}
   return;
@@ -1212,32 +1223,28 @@ function mpDisplayRestartRequest(){
 }
 function mpQueueRestartRequest(m){
  if(mpRestartCurrent?.slot===m.slot||mpRestartQueue.some(q=>q.slot===m.slot))return;
- mpRestartQueue.push({slot:m.slot,name:String(m.name||('Player '+(Number(m.slot)+1)))});
+ mpRestartQueue.push({slot:m.slot,name:String(m.name||('Player '+(Number(m.slot)+1))),requestId:m.requestId});
  mpDisplayRestartRequest();
 }
 mpEl('mp-restart-yes').addEventListener('click',()=>{
  if(!NET.isHost||!mpRestartCurrent)return;
+ const requestId=mpRestartCurrent.requestId;
  mpRestartCurrent=null;mpRestartQueue.length=0;mpEl('mp-restart-prompt').classList.add('hidden');
- mpSend({type:'restart_decision',accept:true});
+ mpSend({type:'restart_decision',accept:true,requestId});
 });
 mpEl('mp-restart-no').addEventListener('click',()=>{
  if(!NET.isHost||!mpRestartCurrent)return;
  const request=mpRestartCurrent;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');
- mpSend({type:'restart_decision',accept:false,requesterSlot:request.slot});mpDisplayRestartRequest();
+ mpSend({type:'restart_decision',accept:false,requestId:request.requestId});mpDisplayRestartRequest();
 });
-// Background tabs throttle requestAnimationFrame. While the host is hidden, keep
-// the authoritative race simulation moving on elapsed-time substeps and relay snapshots.
-let mpBackgroundLast=0;
-setInterval(()=>{
- if(!NET.active||!NET.isHost||!document.hidden||paused||!me||!cars.length){mpBackgroundLast=0;return;}
- const now=performance.now();
- const elapsed=mpBackgroundLast?Math.max(0,Math.min(2,(now-mpBackgroundLast)/1000)):.05;
- mpBackgroundLast=now;
- let remaining=elapsed;
- while(remaining>0){const dt=Math.min(.033,remaining);update(dt);remaining-=dt;}
- mpTick();
-},50);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){mpBackgroundLast=0;last=performance.now();}});
+// Background tabs throttle timers, so do not let guests race ahead of frozen AI.
+// A hidden host pauses the entire room; the room resumes when the host returns,
+// unless the host had already manually paused the race.
+document.addEventListener('visibilitychange',()=>{
+ if(!NET.active||!NET.isHost)return;
+ if(document.hidden){mpApplyPause(true);mpSend({type:'host_visibility',hidden:true});}
+ else{last=performance.now();mpSend({type:'host_visibility',hidden:false});}
+});
 const mpOriginalShowMenu=showMenu;
 showMenu=function(){if(NET.active||NET.code)mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpEl('mp-race-hud').classList.add('hidden');mpOriginalShowMenu()};
 window.addEventListener('beforeunload',()=>{if(NET.socket)NET.socket.close()});
