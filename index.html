@@ -1411,7 +1411,7 @@ function mpRenderRooms() {
   const box = mpEl('mp-servers'), meta = mpEl('mp-list-meta');
   if (NET.roomsUnsupported) {
     meta.textContent = '';
-    box.innerHTML = '<div class="mp-empty"><b>No servers available</b>The race server sent no server list. It is probably running an older version. Update server.js on Render, then press Refresh.</div>';
+    box.innerHTML = '<div class="mp-empty"><b>No servers available</b></div>';
     return;
   }
   if (NET.rooms === null) {
