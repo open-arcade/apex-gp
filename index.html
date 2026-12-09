@@ -1237,6 +1237,8 @@ label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1e
 .mp-msg b{color:#ffd21f;font-size:12px;letter-spacing:.02em;margin-right:5px}
 .mp-msg.mine b{color:#8ee6a4}
 .mp-msg.sys{color:#8d939a;font-size:12px;font-style:italic;text-align:center}
+.mp-msg.pending{opacity:.55}
+.mp-fail{display:block;font:700 10px Barlow,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#ff9b9b;margin-top:2px}
 .mp-chat-form{display:flex;gap:6px;padding:8px;border-top:1px solid #33383d}
 .mp-chat-form input{flex:1;min-width:0;padding:9px 10px!important;border:2px solid #565c62!important;background:#0e1114!important;color:#dfe1dc!important;font:400 13px Barlow,sans-serif!important;text-transform:none!important}
 .mp-chat-form input:focus{border-color:#ffd21f!important;outline:none}
@@ -1318,7 +1320,7 @@ const NET = {
   samples: [], rtt: 0, off: 0, haveOff: false, delay: 80, igap: 33, ijit: 8,
   sendAcc: 0, hudAcc: 0, lastKey: '', lastKeyAt: 0, paused: false,
   config: { trackIndex: 0, laps: 3, name: '', public: true },
-  chatUnread: 0, chatOpen: true,
+  chatUnread: 0, chatOpen: true, chatSeq: 0, chatPending: new Map(),
 };
 const mpEl = id => document.getElementById(id), mpPanel = mpEl('mp-panel');
 const MP_VIEWS = ['mp-browser-view', 'mp-join-view', 'mp-lobby-view'];
@@ -1492,7 +1494,11 @@ function mpRenderConfig() {
   if (!seg.children.length) {
     MP_LAPS.forEach(n => {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.laps = String(n); b.textContent = String(n);
-      b.addEventListener('click', () => { if (!NET.isHost || NET.started) return; mpSend({ type: 'set_config', laps: n }); });
+      b.addEventListener('click', () => {
+        if (!NET.isHost || NET.started) return;
+        NET.config.laps = n; mpRenderConfig();
+        mpSend({ type: 'set_config', laps: n });
+      });
       seg.append(b);
     });
   }
@@ -1519,6 +1525,7 @@ function mpEnterLobby(m) {
   NET.humanSlots = NET.players.map(p => p.slot);
   NET.config = Object.assign({ trackIndex: ti, laps: +$('lp').value || 3, name: m.code + ' race', public: true }, m.config || {});
   NET.started = false; NET.chatUnread = 0;
+  mpChatClearPending();
   mpEl('mp-chat-log').textContent = ''; mpEl('mp-chat').classList.remove('min');
   mpShow('mp-lobby-view');
   mpRenderLobby();
@@ -1527,6 +1534,7 @@ function mpEnterLobby(m) {
   mpStatus('Connected to ' + m.code + '.', true);
 }
 function mpLeaveRoom(msg) {
+  mpChatClearPending();
   NET.active = false; NET.code = ''; NET.players = []; NET.humanSlots = [];
   NET.started = false; NET.seq = 0; NET.delay = 80;
   mpEl('mp-race-hud').classList.add('hidden'); mpEl('mp-restart-prompt').classList.add('hidden');
@@ -1558,13 +1566,35 @@ function mpChatAdd(m, quiet) {
   const hiddenPanel = mpPanel.classList.contains('hidden');
   const minimized = mpEl('mp-chat').classList.contains('min');
   if (!quiet && (hiddenPanel || minimized) && !m.sys) { NET.chatUnread++; mpBadge(); }
+  return row;
 }
+function mpChatClearPending() {
+  for (const p of NET.chatPending.values()) clearTimeout(p.timer);
+  NET.chatPending.clear();
+}
+// The message shows at once, then the server confirms it. If no answer comes back the
+// row says so, so a message can never look sent when nobody received it.
 function mpChatSend() {
   const inp = mpEl('mp-chat-input');
   const text = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!text) return;
   if (!NET.code) { mpStatus('Join a server to chat.'); return; }
-  mpSend({ type: 'chat', text });
+  const cid = 'c' + (++NET.chatSeq);
+  const mine = NET.players.find(p => p.slot === NET.slot);
+  const row = mpChatAdd({ slot: NET.slot, name: (mine && mine.name) || mpName(), text, ts: Date.now() }, true);
+  row.classList.add('pending');
+  const timer = setTimeout(() => {
+    if (!NET.chatPending.has(cid)) return;
+    NET.chatPending.delete(cid);
+    row.classList.remove('pending');
+    row.classList.add('failed');
+    const note = document.createElement('small');
+    note.className = 'mp-fail';
+    note.textContent = 'not sent — no answer from the race server';
+    row.append(note);
+  }, 3000);
+  NET.chatPending.set(cid, { row, timer });
+  mpSend({ type: 'chat', text, cid });
   inp.value = '';
 }
 
@@ -1597,7 +1627,12 @@ function mpHandle(m) {
       break;
     }
     case 'config': NET.config = Object.assign(NET.config, m.config || {}); if (NET.code) mpRenderConfig(); break;
-    case 'chat': mpChatAdd(m); break;
+    case 'chat': {
+      const p = m.cid ? NET.chatPending.get(m.cid) : null;
+      if (p) { clearTimeout(p.timer); NET.chatPending.delete(m.cid); p.row.classList.remove('pending'); break; }
+      mpChatAdd(m);
+      break;
+    }
     case 'chat_sys': mpChatAdd({ sys: true, text: m.text, ts: m.ts }); break;
     case 'start': {
       NET.active = true; NET.started = true;
@@ -1839,20 +1874,26 @@ mpEl('mp-ready').addEventListener('click', () => {
 });
 mpEl('mp-start').addEventListener('click', () => { if (NET.isHost) mpSend({ type: 'start' }); });
 mpEl('mp-leave').addEventListener('click', () => { mpSend({ type: 'leave' }); mpLeaveRoom('You left the server.'); });
+// Host settings show at once, then the server confirms them for everybody.
 mpEl('mp-track').addEventListener('change', () => {
   if (!NET.isHost || NET.started) return;
   const i = +mpEl('mp-track').value;
   if (!(i >= 0 && i < TR.length)) return;
+  NET.config.trackIndex = i; mpRenderConfig();
   mpSend({ type: 'set_config', trackIndex: i });
 });
 mpEl('mp-srvname').addEventListener('change', () => {
   if (!NET.isHost || NET.started) return;
   const v = mpEl('mp-srvname').value.trim().slice(0, 28);
-  if (v) mpSend({ type: 'set_config', serverName: v });
+  if (!v) return;
+  NET.config.name = v; mpRenderConfig();
+  mpSend({ type: 'set_config', serverName: v });
 });
 mpEl('mp-public').addEventListener('click', () => {
   if (!NET.isHost || NET.started) return;
-  mpSend({ type: 'set_config', public: NET.config.public === false });
+  NET.config.public = NET.config.public === false;
+  mpRenderConfig();
+  mpSend({ type: 'set_config', public: NET.config.public });
 });
 mpEl('mp-col').addEventListener('click', mpToggleCollisions);
 mpEl('mp-race-hud').addEventListener('click', () => { if (NET.active) mpToggleCollisions(); });

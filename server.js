@@ -327,7 +327,9 @@ wss.on('connection', ws => {
       if (!text) return;
       const wait = chatAllowed(player);
       if (wait) return error(ws, wait);
-      const msg = { type: 'chat', id: Date.now() + '-' + ws.slot, slot: ws.slot, name: player.name, text, ts: Date.now() };
+      // cid lets the sender match the echo with the line it already shows.
+      const cid = cleanText(m.cid, 24);
+      const msg = { type: 'chat', id: Date.now() + '-' + ws.slot, cid, slot: ws.slot, name: player.name, text, ts: Date.now() };
       room.chat.push(msg);
       if (room.chat.length > CHAT_HISTORY) room.chat.shift();
       return broadcast(room, msg);

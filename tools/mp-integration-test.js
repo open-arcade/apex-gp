@@ -70,9 +70,10 @@ function client(tag) {
   ok(!!cfgB && cfgB.config.trackIndex === 7 && cfgB.config.laps === 10, 'host config broadcast (guest)');
 
   // 6. chat
-  B.send({ type: 'chat', text: '  hello   <b>world</b>  ' });
+  B.send({ type: 'chat', text: '  hello   <b>world</b>  ', cid: 'c7' });
   const chatB = await B.take('chat'), chatA = await A.take('chat');
   ok(!!chatB && chatB.text === 'hello <b>world</b>' && chatB.name === 'Meyer' && Number.isFinite(chatB.ts), 'chat reaches the sender', chatB && chatB.text);
+  ok(!!chatB && chatB.cid === 'c7', 'chat echo carries the sender id', chatB && chatB.cid);
   ok(!!chatA && chatA.slot === 1 && chatA.name === 'Meyer', 'chat reaches the other player');
   B.send({ type: 'chat', text: 'spam' });
   const spamErr = await B.take('error');
