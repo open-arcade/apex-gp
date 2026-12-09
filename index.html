@@ -510,6 +510,8 @@ function collide(){
   // car(s): this works both for a guest hitting a remote AI and the host's AI
   // reacting to a remote human player's position.
   const moveA=!A.remote,moveB=!B.remote;if(!moveA&&!moveB)continue;
+  // Two human cars: the server decides the impulse for both, so every screen agrees.
+  const humanPair=A.human&&B.human;
   const aa=A.ai&&B.ai&&!A.wasMe&&!B.wasMe;
   for(let i=0;i<3;i++)for(let k=0;k<3;k++){
    const ax=A.x+Math.sin(A.th)*CZ[i],az=A.z+Math.cos(A.th)*CZ[i],bx=B.x+Math.sin(B.th)*CZ[k],bz=B.z+Math.cos(B.th)*CZ[k],dx=bx-ax,dz=bz-az,d=Math.hypot(dx,dz);
@@ -517,6 +519,9 @@ function collide(){
    const nx=dx/d,nz=dz/d,pen=(2.4-d)*.5,mx=(ax+bx)/2,mz=(az+bz)/2,rax=mx-A.x,raz=mz-A.z,rbx=mx-B.x,rbz=mz-B.z;
    const correction=moveA&&moveB?pen:pen*2;
    if(moveA){A.x-=nx*correction;A.z-=nz*correction}if(moveB){B.x+=nx*correction;B.z+=nz*correction}
+   // Separate at once (no pass-through), but leave the momentum to the authoritative
+   // 'hit' event from the server: both cars then feel the same impulse.
+   if(humanPair)continue;
    let [pax,paz]=pv(A,rax,raz),[pbx,pbz]=pv(B,rbx,rbz);const vn=(pbx-pax)*nx+(pbz-paz)*nz;
    const fx=moveA?A:B;
    if(vn>=0){if(clock-(fx.skT||-1)>.06){fx.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,1,5)}continue}
@@ -1123,211 +1128,784 @@ build(TR[0]);sel();requestAnimationFrame(loop);
 
 </script>
 <style>
-#mp-open{margin-top:8px;width:100%;padding:13px;font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.1em;text-transform:uppercase;background:#15181b;color:#ffd21f;border:2px solid #15181b;cursor:pointer}
-#mp-panel{position:fixed;inset:0;z-index:30;background:rgba(7,10,14,.78);display:grid;place-items:center;padding:18px;font-family:Barlow,system-ui,sans-serif;color:#15181b}
-.hidden{display:none!important}#mp-panel.hidden{display:none}#mp-card{width:min(520px,100%);max-height:90dvh;overflow:auto;background:#dfe1dc;padding:26px;box-shadow:0 20px 70px #0008}
-#mp-card h2{font:800 42px/.95 "Barlow Condensed",sans-serif;margin:0 0 8px;text-transform:uppercase}#mp-card p{color:#60666d;margin:8px 0 18px}
-#mp-card label{display:block;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:12px 0 5px}
-#mp-card input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #9da2a4;background:#f8f8f5;color:#15181b;font:600 16px Barlow,sans-serif;text-transform:uppercase}
-#mp-card button{padding:12px 15px;border:2px solid #15181b;background:#15181b;color:#ffd21f;font:700 15px "Barlow Condensed",sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
-#mp-card button.secondary{background:transparent;color:#15181b}#mp-actions{display:flex;gap:8px;margin-top:16px}#mp-actions button{flex:1}
-#mp-code{font:800 38px "Barlow Condensed",sans-serif;letter-spacing:.22em;text-align:center;padding:12px;background:#15181b;color:#ffd21f;margin:12px 0}
-#mp-roster{list-style:none;padding:0;margin:12px 0}#mp-roster li{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #b5b9b5;font-weight:600}
-#mp-status{min-height:20px;font-size:13px;color:#a52a2a;margin-top:10px}#mp-status.ok{color:#176b3b}
+#mp-open{margin-top:8px;position:relative;width:100%;padding:13px;font:700 15px "Barlow Condensed","Arial Narrow",sans-serif;letter-spacing:.1em;text-transform:uppercase;background:#15181b;color:#ffd21f;border:2px solid #15181b;cursor:pointer}
+#mp-open:hover{background:#ffd21f;color:#15181b}
+#mp-open[data-unread]:after{content:attr(data-unread);position:absolute;top:-8px;right:-8px;min-width:22px;height:22px;border-radius:11px;background:#d8232a;color:#fff;font:800 12px/22px Barlow,sans-serif;letter-spacing:0;text-align:center;box-shadow:0 0 0 3px #dfe1dc}
+.hidden{display:none!important}
+#mp-panel{position:fixed;inset:0;z-index:30;background:rgba(7,10,14,.82);display:grid;place-items:center;padding:14px;font-family:Barlow,system-ui,sans-serif;color:#15181b}
+#mp-panel.hidden{display:none}
+#mp-card{width:min(920px,100%);max-height:92dvh;overflow:auto;background:#dfe1dc;box-shadow:0 24px 80px #0009;display:flex;flex-direction:column;border-top:5px solid #ffd21f}
+.mp-top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 10px}
+.mp-top h2{margin:0;font:800 36px/.95 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.mp-top h2 small{display:block;font:700 12px Barlow,sans-serif;letter-spacing:.16em;color:#60666d}
+#mp-conn{display:inline-flex;align-items:center;gap:7px;font:700 11px Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#60666d;white-space:nowrap}
+#mp-conn i{width:8px;height:8px;border-radius:50%;background:#b5b9b5;box-shadow:0 0 0 3px #b5b9b533}
+#mp-conn.online{color:#176b3b}#mp-conn.online i{background:#2fbf5a;box-shadow:0 0 0 3px #2fbf5a33}
+#mp-conn.connecting{color:#8a6d1f}#mp-conn.connecting i{background:#ffd21f;animation:mpPulse 1s infinite}
+#mp-conn.offline{color:#a52a2a}#mp-conn.offline i{background:#d8232a}
+@keyframes mpPulse{50%{opacity:.25}}
+.mp-body{padding:0 22px 18px;display:flex;flex-direction:column;gap:10px}
+label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#60666d;margin-bottom:4px}
+#mp-card input[type=text],#mp-card input:not([type]),#mp-card select{box-sizing:border-box;width:100%;padding:11px 12px;border:2px solid #b5b9b5;background:#f8f8f5;color:#15181b;font:600 15px Barlow,sans-serif}
+#mp-card input:focus,#mp-card select:focus{outline:none;border-color:#15181b}
+#mp-card button{padding:11px 14px;border:2px solid #15181b;background:#15181b;color:#ffd21f;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+#mp-card button:hover{background:#ffd21f;color:#15181b}
+#mp-card button.secondary{background:transparent;color:#15181b}
+#mp-card button.secondary:hover{background:#15181b;color:#ffd21f}
+#mp-card button:disabled{opacity:.45;cursor:default;background:#15181b;color:#ffd21f}
+#mp-card button.switch{position:relative;flex:none;width:54px;height:28px;padding:0;border-radius:28px;border:2px solid #15181b;background:#b5b9b5}
+#mp-card button.switch i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#15181b;transition:transform .18s}
+#mp-card button.switch.on{background:#ffd21f}#mp-card button.switch.on i{transform:translateX(26px)}
+#mp-card button.switch:disabled{opacity:.5;cursor:default}
+.mp-actions{display:flex;gap:8px;margin-top:6px}.mp-actions button{flex:1}
+.mp-status{min-height:18px;font:600 13px Barlow,sans-serif;color:#a52a2a;padding:0 22px}
+.mp-status.ok{color:#176b3b}
+.mp-mini{padding:8px 11px!important;font-size:12px!important;background:transparent!important;color:#15181b!important}
+.mp-mini:hover{background:#15181b!important;color:#ffd21f!important}
+.mp-mini.on{background:#ffd21f!important}
+/* server browser */
+.mp-name-row{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:end}
+.mp-list-head{display:flex;align-items:center;gap:10px;margin-top:8px;border-bottom:2px solid #15181b;padding-bottom:6px}
+.mp-list-head b{font:800 16px "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.mp-list-head #mp-list-meta{font:600 12px Barlow,sans-serif;color:#60666d;margin-right:auto}
+.mp-chip{display:inline-flex;align-items:center;gap:6px;margin:0;font:600 11px Barlow,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#60666d;cursor:pointer;white-space:nowrap}
+.mp-chip input{accent-color:#15181b;margin:0}
+.mp-servers{display:flex;flex-direction:column;gap:8px;max-height:min(46dvh,420px);overflow:auto;padding-right:2px}
+.mp-srv{display:grid!important;grid-template-columns:1fr auto;gap:2px 12px;align-items:center;width:100%;text-align:left;padding:12px 14px!important;background:#eef0ec!important;color:#15181b!important;border:2px solid transparent!important}
+.mp-srv:hover:not(:disabled){border-color:#15181b!important;background:#fff!important}
+.mp-srv:disabled{opacity:.55;cursor:default}
+.mp-srv b{font:800 18px "Barlow Condensed",sans-serif;letter-spacing:.04em;text-transform:none;display:block;line-height:1.1}
+.mp-srv .mp-srv-sub{font:600 12px Barlow,sans-serif;color:#60666d}
+.mp-srv .mp-srv-sub em{font-style:normal;color:#15181b;font-weight:700}
+.mp-srv .mp-tags{grid-column:1;display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.mp-tag{font:700 10px "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:3px 7px;background:#d5d8d2;color:#3b4145}
+.mp-srv .mp-srv-side{grid-column:2;grid-row:1/span 2;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.mp-state{font:800 11px "Barlow Condensed",sans-serif;letter-spacing:.12em;text-transform:uppercase;padding:3px 8px;border:2px solid #15181b}
+.mp-state.waiting{background:#2fbf5a;border-color:#2fbf5a;color:#fff}
+.mp-state.racing{background:#15181b;color:#ffd21f}
+.mp-state.full{background:#d8232a;border-color:#d8232a;color:#fff}
+.mp-join{font:800 12px "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#60666d}
+.mp-empty{padding:26px 18px;text-align:center;border:2px dashed #b5b9b5;color:#60666d}
+.mp-empty b{display:block;font:800 20px "Barlow Condensed",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#15181b;margin-bottom:4px}
+.mp-spin{width:16px;height:16px;border:3px solid #b5b9b5;border-top-color:#15181b;border-radius:50%;display:inline-block;vertical-align:-3px;margin-right:8px;animation:mpSpin .7s linear infinite}
+@keyframes mpSpin{to{transform:rotate(360deg)}}
+/* lobby */
+.mp-lobby{display:grid;grid-template-columns:1fr 318px;gap:0;border-top:2px solid #c3c7c0}
+.mp-lobby-main{padding:14px 18px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.mp-lobby-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.mp-kicker{display:block;font:700 10px Barlow,sans-serif;letter-spacing:.18em;color:#7d8388;text-transform:uppercase}
+#mp-lobby-name{margin:2px 0 0;font:800 26px/1.05 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.02em;word-break:break-word}
+#mp-host-line{font:600 12px Barlow,sans-serif;color:#60666d}
+#mp-host-line b{color:#15181b}
+#mp-code{font:800 22px "Barlow Condensed",sans-serif;letter-spacing:.18em;background:#15181b;color:#ffd21f;padding:6px 10px;display:inline-block}
+.mp-sec{border-top:1px solid #c3c7c0;padding-top:10px}
+.mp-sec h4{margin:0 0 8px;font:800 13px "Barlow Condensed",sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#3b4145}
+.mp-sec h4 span{font-weight:600;letter-spacing:.02em;color:#7d8388;text-transform:none;font-family:Barlow,sans-serif;font-size:12px}
+#mp-roster{list-style:none;padding:0;margin:0;display:grid;gap:4px}
+#mp-roster li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 8px;background:#e7e9e4;font:600 13px Barlow,sans-serif}
+#mp-roster li.me{background:#ffd21f}
+#mp-roster .mp-rname{display:flex;align-items:center;gap:7px;min-width:0}
+#mp-roster .mp-rname span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mp-roster em{font-style:normal;font:700 10px "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#7d8388}
+#mp-roster .mp-ready{font:800 10px "Barlow Condensed",sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:2px 7px;background:#2fbf5a;color:#fff}
+#mp-roster .mp-ready.no{background:#b5b9b5;color:#3b4145}
+.mp-sw{display:inline-flex;gap:2px;flex:none}.mp-sw i{width:11px;height:11px;border-radius:50%;border:1px solid #15181b66}
+.mp-field{display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.mp-field>span{font:700 11px Barlow,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:#60666d}
+.mp-track-row{display:grid;grid-template-columns:58px 1fr;gap:10px;align-items:center}
+#mp-track-preview{width:58px;height:48px;background:#e7e9e4;display:grid;place-items:center}
+#mp-track-preview svg{width:46px;height:38px;stroke:#15181b;fill:none;stroke-width:2.6;stroke-linejoin:round}
+.mp-seg{display:flex;border:2px solid #15181b}
+.mp-seg button{flex:1;padding:8px 0!important;border:0!important;background:transparent!important;color:#15181b!important;font:800 14px "Barlow Condensed",sans-serif!important}
+.mp-seg button.on{background:#15181b!important;color:#ffd21f!important}
+.mp-seg button:disabled{opacity:.5;cursor:default}
+.mp-inline{display:flex;gap:6px}.mp-inline input{flex:1}
+#mp-col-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:10px;border-top:1px solid #c3c7c0;font:600 13px Barlow,sans-serif}
+#mp-col-row small{display:block;font-weight:400;color:#60666d;font-size:11px;margin-top:1px}
+#mp-col-wrap{display:flex;align-items:center;gap:8px}#mp-col-label{min-width:26px;font-weight:800;letter-spacing:.06em;font-size:12px}
+/* chat */
+.mp-chat{display:flex;flex-direction:column;background:#15181b;color:#dfe1dc;min-height:300px;max-height:100%}
+.mp-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #33383d}
+.mp-chat-head b{font:800 12px "Barlow Condensed",sans-serif;letter-spacing:.14em;text-transform:uppercase}
+#mp-chat-badge{display:none;font:800 10px "Barlow Condensed",sans-serif;letter-spacing:.06em;background:#d8232a;color:#fff;border-radius:9px;padding:1px 6px;margin-left:6px}
+#mp-chat.min #mp-chat-badge.show{display:inline-block}
+#mp-chat.min .mp-chat-log,#mp-chat.min .mp-chat-form{display:none}
+#mp-chat-min{width:26px;height:24px;padding:0!important;background:transparent!important;color:#dfe1dc!important;border-color:#565c62!important;line-height:1}
+.mp-chat-log{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-height:170px;max-height:min(38dvh,340px);scrollbar-width:thin}
+.mp-msg{font:400 13px/1.35 Barlow,sans-serif;word-wrap:break-word;overflow-wrap:anywhere}
+.mp-msg time{display:block;font:600 10px Barlow,sans-serif;color:#7d8388;letter-spacing:.04em}
+.mp-msg b{color:#ffd21f;font-size:12px;letter-spacing:.02em;margin-right:5px}
+.mp-msg.mine b{color:#8ee6a4}
+.mp-msg.sys{color:#8d939a;font-size:12px;font-style:italic;text-align:center}
+.mp-chat-form{display:flex;gap:6px;padding:8px;border-top:1px solid #33383d}
+.mp-chat-form input{flex:1;min-width:0;padding:9px 10px!important;border:2px solid #565c62!important;background:#0e1114!important;color:#dfe1dc!important;font:400 13px Barlow,sans-serif!important;text-transform:none!important}
+.mp-chat-form input:focus{border-color:#ffd21f!important;outline:none}
+.mp-chat-form button{padding:8px 12px!important;background:#ffd21f!important;color:#15181b!important;border:0!important;font-size:12px!important}
 #mp-race-hud{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:12;padding:6px 12px;background:#15181be8;color:#ffd21f;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.08em;pointer-events:none}
+#mp-race-hud.host{pointer-events:auto;cursor:pointer}
 #mp-restart-prompt{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(4,7,10,.78);font-family:Barlow,system-ui,sans-serif;color:#15181b}
 #mp-restart-prompt.hidden{display:none!important}#mp-restart-card{width:min(440px,100%);padding:26px;background:#dfe1dc;box-shadow:0 22px 80px #000b;border-top:5px solid #ffd21f}
 #mp-restart-kicker,.mp-restart-kicker{font-size:11px;font-weight:800;letter-spacing:.18em;color:#686e73}#mp-restart-card h2{margin:8px 0 10px;font:800 38px/.95 "Barlow Condensed",sans-serif;text-transform:uppercase}#mp-restart-message{margin:0;color:#50565b;font-size:15px}
 #mp-restart-actions{display:flex;gap:8px;margin-top:22px}#mp-restart-actions button{flex:1;padding:13px 10px;border:2px solid #15181b;background:#15181b;color:#ffd21f;font:800 14px "Barlow Condensed",sans-serif;letter-spacing:.06em;text-transform:uppercase;cursor:pointer}#mp-restart-actions button.secondary{background:transparent;color:#15181b}
-
-#mp-col-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #b5b9b5;font-weight:600}
-#mp-col-row small{display:block;font-weight:500;color:#60666d;font-size:12px;margin-top:2px}
-#mp-col-wrap{display:flex;align-items:center;gap:10px}#mp-col-label{min-width:28px;font-weight:800;letter-spacing:.06em}
-#mp-card button.switch{position:relative;flex:none;width:54px;height:28px;padding:0;border-radius:28px;border:2px solid #15181b;background:#b5b9b5}
-#mp-card button.switch i{position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#15181b;transition:transform .18s}
-#mp-card button.switch.on{background:#ffd21f}#mp-card button.switch.on i{transform:translateX(26px)}
-#mp-card button.switch:disabled{opacity:.65;cursor:default}
-.mp-sw{display:inline-flex;gap:2px;margin-right:9px;vertical-align:-2px}.mp-sw i{width:12px;height:12px;border-radius:50%;border:1px solid #15181b66}
-#mp-race-hud.host{pointer-events:auto;cursor:pointer}
+@media(max-width:760px){
+ #mp-lobby{grid-template-columns:1fr}
+ .mp-chat{min-height:0;border-top:2px solid #33383d}
+ .mp-chat-log{max-height:180px}
+ .mp-name-row{grid-template-columns:1fr}
+ #mp-card{max-height:94dvh}
+ .mp-top{padding:14px 16px 8px}.mp-body{padding:0 16px 16px}.mp-status{padding:0 16px}
+ .mp-top h2{font-size:28px}
+ .mp-srv{grid-template-columns:1fr}
+ .mp-srv .mp-srv-side{grid-column:1;grid-row:auto;flex-direction:row;align-items:center;justify-content:flex-start}
+}
 </style>
 <div id="mp-panel" class="hidden"><div id="mp-card">
- <h2>Apex GP<br>Online</h2><p>Private races for up to eight drivers. AI fills the remaining grid positions.</p>
- <div id="mp-home"><label for="mp-name">Driver name</label><input id="mp-name" maxlength="16" value="Driver" autocomplete="nickname">
-  <div id="mp-actions"><button id="mp-create">Create room</button><button id="mp-show-join" class="secondary">Join room</button></div>
+ <div class="mp-top"><h2>Apex GP<small>ONLINE</small></h2><span id="mp-conn"><i></i><span id="mp-conn-label">Offline</span></span></div>
+ <div class="mp-body">
+  <div id="mp-browser-view">
+   <div class="mp-name-row"><div><label for="mp-name">Driver name</label><input id="mp-name" maxlength="16" value="Driver" autocomplete="nickname" spellcheck="false"></div>
+    <div class="mp-list-head"><b>Public servers</b><span id="mp-list-meta"></span><label class="mp-chip"><input type="checkbox" id="mp-show-progress"> Show in-progress</label><button id="mp-refresh" class="mp-mini" type="button">⟳ Refresh</button></div></div>
+   <div id="mp-servers" class="mp-servers" style="margin-top:10px"></div>
+   <div class="mp-actions"><button id="mp-create">Create server</button><button id="mp-show-join" class="secondary">Join with code</button></div>
+  </div>
+  <div id="mp-join-view" class="hidden"><label for="mp-code-input">Invitation code</label><input id="mp-code-input" maxlength="6" placeholder="ABC123" autocomplete="off" spellcheck="false"><div class="mp-actions" style="margin-top:10px"><button id="mp-join">Join race</button><button id="mp-back-join" class="secondary">Back</button></div></div>
+  <div id="mp-lobby-view" class="hidden">
+   <div class="mp-lobby">
+    <div class="mp-lobby-main">
+     <div class="mp-lobby-head"><div><span class="mp-kicker">Server</span><h3 id="mp-lobby-name">Race</h3><div id="mp-host-line"></div></div><div><span class="mp-kicker">Code</span><div id="mp-code">------</div></div></div>
+     <div class="mp-sec"><h4>Drivers <span id="mp-count"></span></h4><ul id="mp-roster"></ul></div>
+     <div class="mp-sec"><h4>Race settings <span id="mp-lock"></span></h4>
+      <div class="mp-field"><span>Circuit</span><div class="mp-track-row"><div id="mp-track-preview"></div><select id="mp-track" aria-label="Circuit"></select></div></div>
+      <div class="mp-field"><span>Laps</span><div class="mp-seg" id="mp-laps"></div></div>
+      <div class="mp-field"><span>Server name</span><div class="mp-inline"><input id="mp-srvname" maxlength="28" placeholder="My server" autocomplete="off"><button id="mp-public" class="mp-mini" type="button">Public</button></div></div>
+      <div id="mp-col-row"><span>Car collisions<small>Host setting. Off = cars drive through each other.</small></span><span id="mp-col-wrap"><button id="mp-col" class="switch on" type="button" role="switch" aria-checked="true" aria-label="Car collisions"><i></i></button><b id="mp-col-label">ON</b></span></div>
+     </div>
+     <div class="mp-actions"><button id="mp-ready">Ready</button><button id="mp-start" class="hidden">Start race</button><button id="mp-leave" class="secondary">Leave</button></div>
+    </div>
+    <div id="mp-chat" class="mp-chat">
+     <div class="mp-chat-head"><b>Lobby chat<span id="mp-chat-badge">0</span></b><button id="mp-chat-min" class="mp-mini" type="button" title="Minimize chat" aria-label="Minimize chat">–</button></div>
+     <div id="mp-chat-log" class="mp-chat-log" role="log" aria-live="polite"></div>
+     <form id="mp-chat-form" class="mp-chat-form" autocomplete="off"><input id="mp-chat-input" maxlength="120" placeholder="Message…" aria-label="Chat message"><button type="submit">Send</button></form>
+    </div>
+   </div>
+  </div>
  </div>
- <div id="mp-join-view" class="hidden"><label for="mp-code-input">Invitation code</label><input id="mp-code-input" maxlength="6" placeholder="ABC123"><div id="mp-actions"><button id="mp-join">Join race</button><button id="mp-back-join" class="secondary">Back</button></div></div>
- <div id="mp-lobby-view" class="hidden"><p id="mp-lobby-caption">Private room</p><div id="mp-code">------</div><div id="mp-roster-wrap"><b>Drivers</b><ul id="mp-roster"></ul></div><p id="mp-settings"></p><div id="mp-col-row"><span>Car collisions<small>Host setting. Off = cars drive through each other.</small></span><span id="mp-col-wrap"><button id="mp-col" class="switch on" type="button" role="switch" aria-checked="true" aria-label="Car collisions"><i></i></button><b id="mp-col-label">ON</b></span></div><div id="mp-actions"><button id="mp-ready">Ready</button><button id="mp-start" class="hidden">Start race</button><button id="mp-leave" class="secondary">Leave</button></div></div>
- <div id="mp-status" role="status"> </div>
- <div id="mp-actions"><button id="mp-close" class="secondary">Close</button></div>
-</div></div><div id="mp-race-hud" class="hidden">ONLINE RACE</div>
+ <div id="mp-status" class="mp-status" role="status"> </div>
+ <div class="mp-body"><button id="mp-close" class="secondary">Close</button></div>
+</div></div>
+<div id="mp-race-hud" class="hidden">ONLINE RACE</div>
 <div id="mp-restart-prompt" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mp-restart-title">
  <div id="mp-restart-card"><div class="mp-restart-kicker">ROOM REQUEST</div><h2 id="mp-restart-title">Restart requested</h2><p id="mp-restart-message">A player has requested a restart.</p>
   <div id="mp-restart-actions"><button id="mp-restart-yes">Restart for everyone</button><button id="mp-restart-no" class="secondary">Decline</button></div>
  </div>
 </div>
 <script>
-/* Apex GP multiplayer client. Configure the deployed Render WebSocket URL below. */
+/* ===== Apex GP multiplayer client =======================================
+   Net model: every client simulates its own car locally (zero input delay),
+   then sends a timestamped snapshot at 30 Hz. The server relays each snapshot
+   in one hop to the other clients, which render it through an adaptive
+   interpolation buffer. The server is authoritative for race settings,
+   restarts and human-to-human collision impulses. */
 const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'wss://apex-gp-vyim.onrender.com';
-const NET={socket:null,connected:false,active:false,isHost:false,slot:-1,code:'',players:[],humanSlots:[],ready:false,sendTimer:0,worldTimer:0,lastWorld:0,allowLocalStart:false,requestSeq:0,
- collisions:true,round:0,goAt:0,off:0,haveOff:false,samples:[],rtt:0,delay:80,sendAcc:0,hudAcc:0};
-const MP_START_GRACE=2.5;   // seconds after lights-out with car-to-car collisions ghosted (online only)
-const MP_AI_WHITE=true;    // online races: every AI car is fully white
-const MP_WHITE=[0xffffff,0xffffff,0xffffff];
-const MP_SEND_HZ=30;
-const mpEl=id=>document.getElementById(id),mpPanel=mpEl('mp-panel');
-function mpShow(view){['mp-home','mp-join-view','mp-lobby-view'].forEach(id=>mpEl(id).classList.toggle('hidden',id!==view));mpEl('mp-status').textContent='';mpEl('mp-status').classList.remove('ok');mpPanel.classList.remove('hidden')}
-function mpStatus(msg,ok=false){mpEl('mp-status').textContent=msg;mpEl('mp-status').classList.toggle('ok',ok)}
-function mpName(){return (mpEl('mp-name').value.trim()||'Driver').slice(0,16)}
-function mpSend(data){if(NET.socket&&NET.socket.readyState===WebSocket.OPEN)NET.socket.send(JSON.stringify(data))}
-function mpApplyPause(value){
- paused=!!value;mpEl('ps').classList.toggle('hide',!paused);
- if(paused&&gn){gn.gain.value=0;gn2.gain.value=0;GG.gain.value=0;KG.gain.value=0;if(XG)XG.gain.value=0}
-}
-function mpConnect(action,payload={}){
- if(NET.socket&&NET.socket.readyState===WebSocket.OPEN){mpSend({type:action,...payload});return}
- if(!APEX_MULTIPLAYER_SERVER){mpStatus('Multiplayer server address is missing.');return}
- mpStatus('Connecting to multiplayer server…');
- try{NET.socket=new WebSocket(APEX_MULTIPLAYER_SERVER)}catch(e){mpStatus('Could not open the multiplayer connection.');return}
- NET.socket.addEventListener('open',()=>{NET.connected=true;mpPingBurst();mpSend({type:action,...payload})});
- NET.socket.addEventListener('message',e=>{let m;try{m=JSON.parse(e.data)}catch{return}mpHandle(m)});
- NET.socket.addEventListener('close',()=>{NET.connected=false;if(NET.active){NET.active=false;mpEl('mp-race-hud').classList.add('hidden');if(typeof mpOriginalShowMenu==='function')mpOriginalShowMenu();mpShow('mp-home');mpStatus('Connection to the race server was lost. Reconnect to play again.')}else mpStatus('Disconnected from multiplayer server.')});
- NET.socket.addEventListener('error',()=>mpStatus('Could not connect. Check the server URL and try again.'));
-}
-function mpEscape(v){return String(v).replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[ch]))}
-function mpRoster(players){NET.players=players||[];NET.humanSlots=NET.players.map(p=>p.slot);mpEl('mp-roster').innerHTML=NET.players.map(p=>`<li><span>${mpSwatch(p.lv)}${mpEscape(p.name)}${p.slot===0?' · HOST':''}</span><span>${p.ready?'READY':'NOT READY'}</span></li>`).join('')+'<li><span>AI drivers</span><span>'+(8-NET.players.length)+'</span></li>';mpEl('mp-start').classList.toggle('hidden',!NET.isHost);mpEl('mp-ready').classList.toggle('hidden',NET.isHost);mpEl('mp-settings').textContent='Circuit: '+(TR[ti]?.n||'Selected circuit')+' · '+$('lp').value+' laps · AI fills empty grid slots';mpSetCollisions(NET.collisions)}
-function mpHandle(m){
- if(m.type==='error'){mpStatus(m.message||'Multiplayer error');return}
- if(m.type==='created'||m.type==='joined'){NET.code=m.code;NET.slot=m.slot;NET.isHost=!!m.host;NET.collisions=m.collisions!==false;NET.ready=!!m.ready;mpEl('mp-code').textContent=m.code;mpEl('mp-lobby-caption').textContent=NET.isHost?'You are the host. Share this invitation code.':'You joined the private room.';mpShow('mp-lobby-view');mpRoster(m.players);mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready';mpStatus('Room connected.',true)}
- if(m.type==='roster'){if(typeof m.collisions==='boolean')NET.collisions=m.collisions;mpRoster(m.players);const meP=NET.players.find(p=>p.slot===NET.slot);NET.ready=!!meP?.ready;mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'}
- if(m.type==='start'){NET.active=true;NET.players=m.players;NET.humanSlots=m.players.map(p=>p.slot);NET.slot=m.slot;NET.isHost=!!m.host;NET.round=m.round|0;NET.collisions=m.collisions!==false;ti=m.trackIndex;mode='race';const raceBtn=document.querySelector('[data-m="race"]');if(raceBtn){document.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',x===raceBtn))}$('lp').value=String(m.laps);$('df').value=String(m.df);$('mp-panel').classList.add('hidden');$('mp-race-hud').classList.remove('hidden');$('mb').classList.add('online');mpStartLocal();mpStatus('Race started.',true)}
- if(m.type==='restart_request'&&NET.active&&NET.isHost){mpQueueRestartRequest(m)}
- if(m.type==='pause_state'&&NET.active){mpApplyPause(!!m.paused);if(m.reason==='host_hidden')toast('Race paused while the host is away.');else if(!m.paused)toast('Race resumed.')}
- if(m.type==='restart'&&NET.active){NET.round=m.round|0;if(typeof m.collisions==='boolean')NET.collisions=m.collisions;mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpApplyPause(false);mpStartLocal();toast('Race restarted for everyone.')}
- if(m.type==='restart_denied'){toast('The host declined the restart request.')}
- if(m.type==='state'&&NET.active&&m.r===NET.round){const c=cars.find(q=>q.slot===m.slot);if(c&&c.remote&&m.car)netPush(c,m.car,m.car.t)}
- if(m.type==='go'&&NET.active&&m.round===NET.round){NET.goAt=Number(m.goAt)||0;mpHudRefresh()}
- if(m.type==='pong'){mpPong(m)}
- if(m.type==='collisions'){mpSetCollisions(m.on);if(NET.active&&!NET.isHost)toast('Host turned car collisions '+(m.on?'ON':'OFF'))}
- if(m.type==='world'&&NET.active&&!NET.isHost&&m.r===NET.round){for(const q of m.cars||[]){if(q.slot!==0&&NET.humanSlots.includes(q.slot))continue;const c=cars.find(x=>x.slot===q.slot);if(c&&c.remote)netPush(c,q,m.t)}NET.lastWorld=Date.now()}
- if(m.type==='player_left'){const c=cars.find(q=>q.slot===m.slot);if(c){c.remote=!NET.isHost;c.ai=!!NET.isHost;c.human=false;c.name='AI Driver '+(m.slot+1);c.wasMe=false;c.lane=c.off||0;c.skill=df*.98;c.nb=[];if(NET.active&&MP_AI_WHITE&&W)mpSwapMesh(c,MP_WHITE)}NET.players=m.players||NET.players.filter(p=>p.slot!==m.slot);NET.humanSlots=NET.players.map(p=>p.slot);if(!NET.active)mpRoster(NET.players)}
- if(m.type==='left'){const wasActive=NET.active;NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpEl('mp-race-hud').classList.add('hidden');if(wasActive&&typeof mpOriginalShowMenu==='function')mpOriginalShowMenu();mpShow('mp-home');mpStatus('The host closed the room.')}
-}
-function mpCarState(c){const q=n=>Math.round(n*100)/100,r=n=>Math.round(n*1000)/1000;return{x:q(c.x),y:q(c.y),z:q(c.z),th:r(c.th),v:q(c.v),vl:q(c.vl),w:r(c.w),sm:r(c.sm||0),i:c.i,prog:q(c.prog),cl:c.cl,fin:c.fin,ft:q(c.ft||0),s:q(c.s),lat:q(c.lat)}}
-function mpTick(){if(!NET.active||!NET.socket||NET.socket.readyState!==WebSocket.OPEN||!me||!cars.length)return;
- const t=Math.round(serverNow());
- // Host: only the cars it simulates itself (own car + AI). Guests: own car only; the server relays it directly to everyone.
- if(NET.isHost)mpSend({type:'world',r:NET.round,t,cars:cars.filter(c=>!c.remote).map(c=>({slot:c.slot,...mpCarState(c)}))});
- else mpSend({type:'state',r:NET.round,t,car:mpCarState(me)});
-}
-mpEl('mp-open').addEventListener('click',()=>mpShow('mp-home'));
-mpEl('mp-close').addEventListener('click',()=>mpPanel.classList.add('hidden'));
-mpEl('mp-show-join').addEventListener('click',()=>mpShow('mp-join-view'));
-mpEl('mp-back-join').addEventListener('click',()=>mpShow('mp-home'));
-mpEl('mp-create').addEventListener('click',()=>mpConnect('create',{name:mpName(),lv:LV}));
-mpEl('mp-join').addEventListener('click',()=>{const code=mpEl('mp-code-input').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code)){mpStatus('Enter a valid six-character code.');return}mpConnect('join',{code,name:mpName(),lv:LV})});
-mpEl('mp-ready').addEventListener('click',()=>{NET.ready=!NET.ready;mpSend({type:'ready',ready:NET.ready,lv:LV});mpEl('mp-ready').textContent=NET.ready?'Not ready':'Ready'});
-mpEl('mp-start').addEventListener('click',()=>{if(!NET.isHost)return;mpSend({type:'start',trackIndex:ti,laps:+$('lp').value,df:+$('df').value,lv:LV})});
-mpEl('mp-leave').addEventListener('click',()=>{mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpShow('mp-home')});
+const MP_MAX = 8, MP_SEND_HZ = 30, MP_START_GRACE = 2.5, MP_AI_WHITE = true;
+const MP_WHITE = [0xffffff, 0xffffff, 0xffffff];
+const MP_LAPS = [1, 2, 3, 5, 10];
+const NET = {
+  socket: null, connected: false, connectTries: 0, browsing: false, pending: null,
+  active: false, isHost: false, slot: -1, code: '', players: [], humanSlots: [], ready: false,
+  collisions: true, round: 0, goAt: 0, seq: 0, rooms: null,
+  samples: [], rtt: 0, off: 0, haveOff: false, delay: 80, igap: 33, ijit: 8,
+  sendAcc: 0, hudAcc: 0, lastKey: '', lastKeyAt: 0, paused: false,
+  config: { trackIndex: 0, laps: 3, name: '', public: true },
+  chatUnread: 0, chatOpen: true,
+};
+const mpEl = id => document.getElementById(id), mpPanel = mpEl('mp-panel');
+const MP_VIEWS = ['mp-browser-view', 'mp-join-view', 'mp-lobby-view'];
 
-/* ---------- clock sync, snapshot interpolation, colours, collision switch, HUD ---------- */
-const serverNow=()=>performance.now()+NET.off;
-function mpPingBurst(){NET.samples=[];NET.haveOff=false;let n=0;const f=()=>{mpSend({type:'ping',c:performance.now()});if(++n<6)setTimeout(f,150)};f()}
-setInterval(()=>{if(NET.socket&&NET.socket.readyState===WebSocket.OPEN)mpSend({type:'ping',c:performance.now()})},2000);
-function mpPong(m){const now=performance.now(),rtt=now-Number(m.c);if(!(rtt>=0&&rtt<5000)||!Number.isFinite(Number(m.s)))return;
- NET.rtt=NET.rtt?NET.rtt*.7+rtt*.3:rtt;NET.samples.push({rtt,off:Number(m.s)+rtt/2-now});if(NET.samples.length>8)NET.samples.shift();
- let b=NET.samples[0];for(const s of NET.samples)if(s.rtt<b.rtt)b=s;NET.off=b.off;NET.haveOff=true}
-function netPush(c,q,t){
- t=Number.isFinite(t)?t:serverNow();
- const b=c.nb||(c.nb=[]),L=b[b.length-1],f=(k,d)=>Number.isFinite(q[k])?q[k]:d;
- if(L&&t<=L.t)return;
- b.push({t,x:f('x',L?L.x:c.x),y:f('y',L?L.y:c.y),z:f('z',L?L.z:c.z),th:f('th',L?L.th:c.th),v:f('v',0),vl:f('vl',0),w:f('w',0),sm:f('sm',0)});
- if(b.length>16)b.shift();
- if(Number.isFinite(q.i))c.i=q.i;if(Number.isFinite(q.prog))c.prog=q.prog;if(Number.isFinite(q.cl))c.cl=q.cl;
- if(typeof q.fin==='boolean')c.fin=q.fin;if(Number.isFinite(q.ft))c.ft=q.ft;if(Number.isFinite(q.s))c.s=q.s;if(Number.isFinite(q.lat))c.lat=q.lat;
+/* ---------- small helpers ---------- */
+function mpEscape(v) { return String(v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch])) }
+function mpStatus(msg, ok = false) { const e = mpEl('mp-status'); e.textContent = msg || ' '; e.classList.toggle('ok', !!ok) }
+function mpName() { return (mpEl('mp-name').value.trim() || 'Driver').slice(0, 16) }
+function mpSend(data) { if (NET.socket && NET.socket.readyState === WebSocket.OPEN) NET.socket.send(JSON.stringify(data)) }
+function mpConn(state, label) {
+  const e = mpEl('mp-conn'); e.className = state === 'online' ? 'online' : state === 'connecting' ? 'connecting' : 'offline';
+  mpEl('mp-conn-label').textContent = label || (state === 'online' ? 'Connected' : state === 'connecting' ? 'Connecting…' : 'Offline');
 }
-// Render remote cars slightly in the past (NET.delay) by interpolating between two timestamped snapshots.
-// If the newest snapshot is older than that, extrapolate briefly along its velocity.
-function netApply(c){
- const b=c.nb;if(!b||!b.length)return;
- const L=b[b.length-1];let rt=serverNow()-NET.delay;
- if(!NET.haveOff||L.t<rt-2500||b[0].t>rt+2500)rt=L.t;
- let x,y,z,th,v,vl,w,sm;
- if(rt>=L.t){
-  const dt=Math.min(.2,(rt-L.t)/1000),vxs=Math.sin(L.th)*L.v+Math.cos(L.th)*L.vl,vzs=Math.cos(L.th)*L.v-Math.sin(L.th)*L.vl;
-  let wt=0;if(b.length>1){const P=b[b.length-2],d=(L.t-P.t)/1000;if(d>.001)wt=clamp(ang(L.th-P.th)/d,-4,4)}
-  x=L.x+vxs*dt;z=L.z+vzs*dt;y=L.y;th=L.th+wt*dt;v=L.v;vl=L.vl;w=L.w;sm=L.sm;
- }else if(rt<=b[0].t){const F=b[0];x=F.x;y=F.y;z=F.z;th=F.th;v=F.v;vl=F.vl;w=F.w;sm=F.sm}
- else{
-  let i=b.length-2;while(i>0&&b[i].t>rt)i--;
-  const A=b[i],B=b[i+1],f=clamp((rt-A.t)/Math.max(1,B.t-A.t),0,1);
-  if(Math.hypot(B.x-A.x,B.z-A.z)>25){x=B.x;y=B.y;z=B.z;th=B.th;v=B.v;vl=B.vl;w=B.w;sm=B.sm}   // teleport / reset: don't slide
-  else{x=A.x+(B.x-A.x)*f;y=A.y+(B.y-A.y)*f;z=A.z+(B.z-A.z)*f;th=A.th+ang(B.th-A.th)*f;v=A.v+(B.v-A.v)*f;vl=A.vl+(B.vl-A.vl)*f;w=A.w+(B.w-A.w)*f;sm=A.sm+(B.sm-A.sm)*f}
- }
- c.x=x;c.y=y;c.z=z;c.th=th;c.v=v;c.vl=vl;c.w=w;c.sm=sm;
+function mpBadge() {
+  const b = mpEl('mp-open');
+  if (NET.chatUnread > 0) b.setAttribute('data-unread', NET.chatUnread > 9 ? '9+' : String(NET.chatUnread));
+  else b.removeAttribute('data-unread');
+  const badge = mpEl('mp-chat-badge');
+  badge.textContent = NET.chatUnread > 99 ? '99+' : String(NET.chatUnread);
+  badge.classList.toggle('show', NET.chatUnread > 0);
 }
-function mpCarColours(slot,isHuman){const p=isHuman?NET.players.find(q=>q.slot===slot):null;if(p&&Array.isArray(p.lv)&&p.lv.length===3)return p.lv;return MP_AI_WHITE?MP_WHITE:[COL[(slot%7)+1],null,null]}
-function mpSwapMesh(c,lv){const old=c.m,m=mkCar(lv[0],lv[1],lv[2],true);shadowize(m);m.position.copy(old.position);m.rotation.copy(old.rotation);W.remove(old);c.m=m;c.fw=m.userData.fw;c.wh=m.userData.wh;c.sb=m.userData.sb;c.def=m.userData.def;W.add(m)}
-function mpSwatch(lv){if(!Array.isArray(lv)||lv.length<2)return'';const h=n=>'#'+((Number(n)>>>0)&0xffffff).toString(16).padStart(6,'0');return'<span class="mp-sw"><i style="background:'+h(lv[0])+'"></i><i style="background:'+h(lv[1])+'"></i></span>'}
-function mpSetCollisions(on){NET.collisions=!!on;const b=mpEl('mp-col');if(b){b.classList.toggle('on',NET.collisions);b.setAttribute('aria-checked',String(NET.collisions));b.disabled=!NET.isHost}const l=mpEl('mp-col-label');if(l)l.textContent=NET.collisions?'ON':'OFF';mpHudRefresh()}
-function mpToggleCollisions(){if(!NET.isHost)return;mpSetCollisions(!NET.collisions);mpSend({type:'set_collisions',on:NET.collisions});if(NET.active)toast('Car collisions '+(NET.collisions?'ON':'OFF'))}
-function mpHudRefresh(){if(!NET.active)return;const h=mpEl('mp-race-hud');h.classList.toggle('host',NET.isHost);
- h.textContent=!NET.goAt&&state==='cd'?'WAITING FOR ALL DRIVERS…':['ONLINE',NET.rtt?Math.round(NET.rtt)+' ms':'','COLLISIONS '+(NET.collisions?'ON':'OFF')+(NET.isHost?' · CLICK TO TOGGLE':'')].filter(Boolean).join(' · ')}
-mpEl('mp-col').addEventListener('click',mpToggleCollisions);
-mpEl('mp-race-hud').addEventListener('click',()=>{if(NET.active)mpToggleCollisions()});
-// Hook the game loop: lock the countdown to the shared lights-out time and send state at a fixed rate.
-const mpOrigUpdate=update;
-update=function(dt){
- if(NET.active&&state==='cd'){hold=false;cd=(NET.goAt?Math.min(3,(NET.goAt-serverNow())/1000):3)+dt}
- mpOrigUpdate(dt);
- if(NET.active){NET.sendAcc+=dt;if(NET.sendAcc>=1/MP_SEND_HZ-1e-4){NET.sendAcc=0;mpTick()}NET.hudAcc+=dt;if(NET.hudAcc>=.5){NET.hudAcc=0;mpHudRefresh()}}
-};
-const mpOriginalStart=start;
-function mpStartLocal(){NET.allowLocalStart=true;NET.goAt=0;NET.sendAcc=0;mpApplyPause(false);try{mpOriginalStart()}finally{NET.allowLocalStart=false}
- hold=false;mpHudRefresh();
- // Tell the server this device has built the track and drawn a frame; the server then schedules one shared lights-out time.
- const r=NET.round;requestAnimationFrame(()=>requestAnimationFrame(()=>mpSend({type:'loaded',round:r})));
+function mpSwatch(lv) {
+  if (!Array.isArray(lv) || lv.length < 2) return '';
+  const h = n => '#' + ((Number(n) >>> 0) & 0xffffff).toString(16).padStart(6, '0');
+  return '<span class="mp-sw"><i style="background:' + h(lv[0]) + '"></i><i style="background:' + h(lv[1]) + '"></i></span>';
 }
-start=function(){
- if(NET.active&&!NET.allowLocalStart){
-  if(NET.isHost){mpSend({type:'restart_room'});toast('Restarting the race for everyone…')}
-  else{mpSend({type:'request_restart'});toast('Restart request sent to the host.')}
-  return;
- }
- return mpOriginalStart();
-};
-const mpRestartQueue=[];let mpRestartCurrent=null;
-function mpDisplayRestartRequest(){
- if(!NET.active||!NET.isHost||mpRestartCurrent||!mpRestartQueue.length)return;
- mpRestartCurrent=mpRestartQueue.shift();
- mpEl('mp-restart-message').textContent=mpRestartCurrent.name+' requested a restart. Restart the race for everyone?';
- mpEl('mp-restart-prompt').classList.remove('hidden');
+
+/* ---------- connection ---------- */
+function mpEnsureSocket() {
+  if (NET.socket && (NET.socket.readyState === WebSocket.OPEN || NET.socket.readyState === WebSocket.CONNECTING)) return true;
+  if (!APEX_MULTIPLAYER_SERVER) { mpStatus('Multiplayer server address is missing.'); mpConn('offline'); return false; }
+  mpConn('connecting');
+  try { NET.socket = new WebSocket(APEX_MULTIPLAYER_SERVER); } catch (e) { mpConn('offline'); mpStatus('Could not open the multiplayer connection.'); return false; }
+  NET.socket.addEventListener('open', () => {
+    NET.connected = true; NET.connectTries = 0; mpConn('online'); mpPingBurst();
+    if (NET.browsing) mpSend({ type: 'browse', on: true });
+    if (NET.pending) { const p = NET.pending; NET.pending = null; mpSend(p); }
+  });
+  NET.socket.addEventListener('message', e => { let m; try { m = JSON.parse(e.data); } catch { return; } mpHandle(m); });
+  NET.socket.addEventListener('close', mpSocketClosed);
+  NET.socket.addEventListener('error', () => mpConn('offline', 'Connection error'));
+  return true;
 }
-function mpQueueRestartRequest(m){
- if(mpRestartCurrent?.slot===m.slot||mpRestartQueue.some(q=>q.slot===m.slot))return;
- mpRestartQueue.push({slot:m.slot,name:String(m.name||('Player '+(Number(m.slot)+1))),requestId:m.requestId});
- mpDisplayRestartRequest();
+function mpSocketClosed() {
+  NET.connected = false; NET.seq = 0; mpConn('offline');
+  if (NET.active || NET.code) {
+    const wasActive = NET.active;
+    NET.active = false; NET.code = ''; NET.players = []; NET.humanSlots = [];
+    mpEl('mp-race-hud').classList.add('hidden'); mpEl('mp-restart-prompt').classList.add('hidden');
+    if (wasActive && typeof mpOriginalShowMenu === 'function') mpOriginalShowMenu();
+    mpShow('mp-browser-view');
+    mpStatus('Connection to the race server was lost.');
+    return;
+  }
+  if (NET.browsing && !mpPanel.classList.contains('hidden') && NET.connectTries < 5) {
+    NET.connectTries++; NET.rooms = null; mpRenderRooms();
+    setTimeout(() => { if (NET.browsing) mpEnsureSocket(); }, 700 * NET.connectTries);
+  }
 }
-mpEl('mp-restart-yes').addEventListener('click',()=>{
- if(!NET.isHost||!mpRestartCurrent)return;
- const requestId=mpRestartCurrent.requestId;
- mpRestartCurrent=null;mpRestartQueue.length=0;mpEl('mp-restart-prompt').classList.add('hidden');
- mpSend({type:'restart_decision',accept:true,requestId});
+function mpShow(view) {
+  MP_VIEWS.forEach(id => mpEl(id).classList.toggle('hidden', id !== view));
+  mpPanel.classList.remove('hidden');
+  mpStatus('');
+  if (view === 'mp-browser-view') {
+    NET.browsing = true; mpEnsureSocket();
+    if (NET.connected) mpSend({ type: 'browse', on: true });
+    mpRenderRooms();
+  } else {
+    NET.browsing = false;
+    if (NET.connected) mpSend({ type: 'browse', on: false });
+  }
+  if (view !== 'mp-lobby-view') { NET.chatUnread = 0; mpBadge(); }
+}
+
+/* ---------- server browser ---------- */
+function mpTrackName(i) { return (TR[i] || TR[0]).n }
+function mpRenderRooms() {
+  const box = mpEl('mp-servers'), meta = mpEl('mp-list-meta');
+  if (NET.rooms === null) {
+    box.innerHTML = '<div class="mp-empty"><span class="mp-spin"></span>Fetching servers…</div>';
+    meta.textContent = '';
+    return;
+  }
+  const all = NET.rooms, showAll = mpEl('mp-show-progress').checked;
+  const list = showAll ? all : all.filter(r => r.joinable);
+  meta.textContent = list.length + (list.length === 1 ? ' server' : ' servers');
+  if (!list.length) {
+    box.innerHTML = '<div class="mp-empty"><b>No servers available</b>Nobody is hosting a public race right now. Create one, or join with a room code.</div>';
+    return;
+  }
+  box.innerHTML = list.map(r => {
+    const st = r.status === 'racing' ? 'Racing' : r.status === 'full' ? 'Full' : 'Waiting';
+    return '<button class="mp-srv" type="button" data-code="' + mpEscape(r.code) + '"' + (r.joinable ? '' : ' disabled') + '>' +
+      '<span><b>' + mpEscape(r.name) + '</b><span class="mp-srv-sub">Host <em>' + mpEscape(r.host || '—') + '</em></span>' +
+      '<span class="mp-tags"><span class="mp-tag">' + mpEscape(mpTrackName(r.trackIndex)) + '</span><span class="mp-tag">' + (Number(r.laps) || 0) + ' laps</span><span class="mp-tag">' + (Number(r.players) || 0) + '/' + (Number(r.max) || MP_MAX) + ' drivers</span></span></span>' +
+      '<span class="mp-srv-side"><span class="mp-state ' + (r.status === 'racing' ? 'racing' : r.status === 'full' ? 'full' : 'waiting') + '">' + st + '</span>' +
+      (r.joinable ? '<span class="mp-join">Join ›</span>' : '') + '</span></button>';
+  }).join('');
+}
+mpEl('mp-servers').addEventListener('click', e => {
+  const btn = e.target.closest('.mp-srv');
+  if (!btn || btn.disabled) return;
+  mpJoinCode(btn.dataset.code);
 });
-mpEl('mp-restart-no').addEventListener('click',()=>{
- if(!NET.isHost||!mpRestartCurrent)return;
- const request=mpRestartCurrent;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');
- mpSend({type:'restart_decision',accept:false,requestId:request.requestId});mpDisplayRestartRequest();
+function mpJoinCode(code) {
+  if (!/^[A-Z0-9]{6}$/.test(code)) { mpStatus('Enter a valid six-character code.'); return; }
+  mpStatus('Joining ' + code + '…', true);
+  if (NET.socket && NET.socket.readyState === WebSocket.OPEN) mpSend({ type: 'join', code, name: mpName(), lv: LV });
+  else { NET.pending = { type: 'join', code, name: mpName(), lv: LV }; mpEnsureSocket(); }
+}
+function mpCreateServer() {
+  mpStatus('Creating server…', true);
+  const payload = {
+    type: 'create', name: mpName(), lv: LV, serverName: mpName() + "'s race",
+    trackIndex: ti, laps: +$('lp').value || 3, df: +$('df').value || 1, public: true,
+  };
+  if (NET.socket && NET.socket.readyState === WebSocket.OPEN) mpSend(payload);
+  else { NET.pending = payload; mpEnsureSocket(); }
+}
+
+/* ---------- lobby ---------- */
+function mpRenderRoster() {
+  const list = NET.players || [];
+  mpEl('mp-count').textContent = list.length + '/' + MP_MAX;
+  mpEl('mp-roster').innerHTML = list.map(p =>
+    '<li' + (p.slot === NET.slot ? ' class="me"' : '') + '><span class="mp-rname">' + mpSwatch(p.lv) +
+    '<span>' + mpEscape(p.name || 'Driver') + '</span>' + (p.slot === 0 ? '<em>host</em>' : '') + '</span>' +
+    '<span class="mp-ready' + (p.ready ? '' : ' no') + '">' + (p.ready ? 'Ready' : 'Waiting') + '</span></li>'
+  ).join('') || '<li><span class="mp-rname"><span>No drivers yet</span></span></li>';
+  const host = list.find(p => p.slot === 0);
+  mpEl('mp-host-line').innerHTML = 'Host: <b>' + mpEscape(host ? host.name : '—') + '</b>' + (NET.isHost ? ' · you' : '');
+}
+function mpRenderConfig() {
+  const c = NET.config, lock = NET.started;
+  mpEl('mp-lobby-name').textContent = c.name || 'Race';
+  mpEl('mp-code').textContent = NET.code || '------';
+  mpEl('mp-lock').textContent = lock ? 'locked for this race' : '';
+  const sel = mpEl('mp-track');
+  if (sel.options.length !== TR.length) {
+    sel.innerHTML = '';
+    TR.forEach((t, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = t.n + ' — ' + t.c; sel.append(o); });
+  }
+  sel.value = String(c.trackIndex | 0);
+  sel.disabled = !NET.isHost || lock;
+  const pv = mpEl('mp-track-preview');
+  pv.innerHTML = ol(TR[c.trackIndex | 0] || TR[0]);
+  const seg = mpEl('mp-laps');
+  if (!seg.children.length) {
+    MP_LAPS.forEach(n => {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.laps = String(n); b.textContent = String(n);
+      b.addEventListener('click', () => { if (!NET.isHost || NET.started) return; mpSend({ type: 'set_config', laps: n }); });
+      seg.append(b);
+    });
+  }
+  [...seg.children].forEach(b => { b.classList.toggle('on', +b.dataset.laps === (c.laps | 0)); b.disabled = !NET.isHost || lock; });
+  const nm = mpEl('mp-srvname');
+  if (document.activeElement !== nm) nm.value = c.name || '';
+  nm.disabled = !NET.isHost || lock;
+  const pub = mpEl('mp-public');
+  pub.textContent = c.public === false ? 'Private' : 'Public';
+  pub.classList.toggle('on', c.public !== false);
+  pub.disabled = !NET.isHost || lock;
+  mpEl('mp-ready').classList.toggle('hidden', NET.isHost);
+  mpEl('mp-start').classList.toggle('hidden', !NET.isHost);
+  const notReady = (NET.players || []).filter(p => !p.ready).length;
+  mpEl('mp-start').disabled = notReady > 0;
+  mpEl('mp-start').textContent = notReady > 0 ? 'Waiting for ' + notReady + ' driver' + (notReady > 1 ? 's' : '') : 'Start race';
+  mpEl('mp-ready').textContent = NET.ready ? 'Not ready' : 'Ready';
+  mpSetCollisions(NET.collisions);
+}
+function mpRenderLobby() { mpRenderRoster(); mpRenderConfig(); }
+function mpEnterLobby(m) {
+  NET.code = m.code; NET.slot = m.slot; NET.isHost = !!m.host; NET.ready = !!m.ready;
+  NET.collisions = m.collisions !== false; NET.players = m.players || [];
+  NET.humanSlots = NET.players.map(p => p.slot);
+  NET.config = Object.assign({ trackIndex: ti, laps: +$('lp').value || 3, name: m.code + ' race', public: true }, m.config || {});
+  NET.started = false; NET.chatUnread = 0;
+  mpEl('mp-chat-log').textContent = ''; mpEl('mp-chat').classList.remove('min');
+  mpShow('mp-lobby-view');
+  mpRenderLobby();
+  (m.chat || []).forEach(x => mpChatAdd(x, true));
+  mpEl('mp-chat-log').scrollTop = mpEl('mp-chat-log').scrollHeight;
+  mpStatus('Connected to ' + m.code + '.', true);
+}
+function mpLeaveRoom(msg) {
+  NET.active = false; NET.code = ''; NET.players = []; NET.humanSlots = [];
+  NET.started = false; NET.seq = 0; NET.delay = 80;
+  mpEl('mp-race-hud').classList.add('hidden'); mpEl('mp-restart-prompt').classList.add('hidden');
+  mpShow('mp-browser-view');
+  if (msg) mpStatus(msg);
+}
+
+/* ---------- chat ---------- */
+function mpChatTime(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+function mpChatAdd(m, quiet) {
+  const log = mpEl('mp-chat-log');
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 26;
+  const row = document.createElement('div');
+  row.className = 'mp-msg';
+  if (m.sys) { row.classList.add('sys'); row.textContent = String(m.text || ''); }
+  else {
+    if (Number(m.slot) === NET.slot) row.classList.add('mine');
+    const t = document.createElement('time'); t.textContent = mpChatTime(m.ts);
+    const b = document.createElement('b'); b.textContent = String(m.name || 'Driver');
+    const s = document.createElement('span'); s.textContent = String(m.text || '');
+    row.append(t, b, s);
+  }
+  log.append(row);
+  while (log.children.length > 200) log.firstChild.remove();
+  if (atBottom || quiet) log.scrollTop = log.scrollHeight;
+  const hiddenPanel = mpPanel.classList.contains('hidden');
+  const minimized = mpEl('mp-chat').classList.contains('min');
+  if (!quiet && (hiddenPanel || minimized) && !m.sys) { NET.chatUnread++; mpBadge(); }
+}
+function mpChatSend() {
+  const inp = mpEl('mp-chat-input');
+  const text = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!text) return;
+  if (!NET.code) { mpStatus('Join a server to chat.'); return; }
+  mpSend({ type: 'chat', text });
+  inp.value = '';
+}
+
+/* ---------- message handling ---------- */
+function mpHandle(m) {
+  switch (m.type) {
+    case 'rooms': NET.rooms = Array.isArray(m.rooms) ? m.rooms : []; mpRenderRooms(); break;
+    case 'created':
+    case 'joined': mpEnterLobby(m); break;
+    case 'error': mpStatus(m.message || 'Multiplayer error'); break;
+    case 'roster': {
+      if (typeof m.collisions === 'boolean') NET.collisions = m.collisions;
+      NET.players = m.players || NET.players;
+      NET.humanSlots = NET.players.map(p => p.slot);
+      const mine = NET.players.find(p => p.slot === NET.slot);
+      if (mine) NET.ready = !!mine.ready;
+      if (NET.code) mpRenderLobby();
+      if (NET.active && !NET.code) mpRenderRoster();
+      break;
+    }
+    case 'config': NET.config = Object.assign(NET.config, m.config || {}); if (NET.code) mpRenderConfig(); break;
+    case 'chat': mpChatAdd(m); break;
+    case 'chat_sys': mpChatAdd({ sys: true, text: m.text, ts: m.ts }); break;
+    case 'start': {
+      NET.active = true; NET.started = true;
+      NET.players = m.players || NET.players; NET.humanSlots = NET.players.map(p => p.slot);
+      NET.slot = m.slot; NET.isHost = !!m.host; NET.round = m.round | 0; NET.seq = 0;
+      NET.collisions = m.collisions !== false; NET.goAt = 0; NET.delay = 80;
+      NET.config = Object.assign(NET.config, {
+        trackIndex: m.trackIndex, laps: m.laps, name: m.name || NET.config.name,
+      });
+      ti = Number.isInteger(m.trackIndex) && m.trackIndex >= 0 && m.trackIndex < TR.length ? m.trackIndex : 0;
+      mode = 'race';
+      const raceBtn = document.querySelector('[data-m="race"]');
+      if (raceBtn) document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === raceBtn));
+      $('lp').value = String(m.laps);
+      $('df').value = String(m.df);
+      mpPanel.classList.add('hidden'); NET.browsing = false;
+      NET.chatUnread = 0; mpBadge();
+      mpEl('mp-race-hud').classList.remove('hidden'); $('mb').classList.add('online');
+      mpStartLocal();
+      break;
+    }
+    case 'go': if (NET.active && m.round === NET.round) { NET.goAt = Number(m.goAt) || 0; mpHudRefresh(); } break;
+    case 'state': {
+      if (!NET.active || m.r !== NET.round) return;
+      const c = cars.find(q => q.slot === m.slot);
+      if (c && c.remote && m.car) netPush(c, m.car, m.car.t, m.sq, performance.now());
+      break;
+    }
+    case 'world': {
+      if (!NET.active || NET.isHost || m.r !== NET.round) return;
+      for (const q of m.cars || []) {
+        if (q.slot !== 0 && NET.humanSlots.includes(q.slot)) continue;
+        const c = cars.find(x => x.slot === q.slot);
+        if (c && c.remote) netPush(c, q, m.t, m.sq, performance.now());
+      }
+      break;
+    }
+    case 'hit': mpApplyHit(m); break;
+    case 'pong': mpPong(m); break;
+    case 'collisions': mpSetCollisions(m.on); if (NET.active && !NET.isHost) toast('Host turned car collisions ' + (m.on ? 'ON' : 'OFF')); break;
+    case 'pause_state': if (NET.active) { mpApplyPause(!!m.paused); if (m.reason === 'host_hidden') toast('Race paused while the host is away.'); else if (!m.paused) toast('Race resumed.'); } break;
+    case 'restart_request': if (NET.active && NET.isHost) mpQueueRestartRequest(m); break;
+    case 'restart': if (NET.active) {
+      NET.round = m.round | 0; NET.seq = 0;
+      if (typeof m.collisions === 'boolean') NET.collisions = m.collisions;
+      mpRestartQueue.length = 0; mpRestartCurrent = null;
+      mpEl('mp-restart-prompt').classList.add('hidden'); mpApplyPause(false); mpStartLocal();
+      toast('Race restarted for everyone.');
+    } break;
+    case 'restart_denied': toast('The host declined the restart request.'); break;
+    case 'player_left': {
+      const c = cars.find(q => q.slot === m.slot);
+      if (c) {
+        c.remote = !NET.isHost; c.ai = !!NET.isHost; c.human = false;
+        c.name = 'AI Driver ' + (m.slot + 1); c.wasMe = false; c.lane = c.off || 0; c.skill = df * .98; c.nb = []; c.lastSq = 0;
+        if (NET.active && MP_AI_WHITE && W) mpSwapMesh(c, MP_WHITE);
+      }
+      NET.players = m.players || NET.players.filter(p => p.slot !== m.slot);
+      NET.humanSlots = NET.players.map(p => p.slot);
+      if (NET.active) toast('A driver left. AI takes the car.'); else if (NET.code) mpRenderLobby();
+      break;
+    }
+    case 'left': mpLeaveRoom(m.reason === 'host_left' ? 'The host closed the server.' : 'You left the server.'); break;
+  }
+}
+
+/* ---------- clock + snapshots ---------- */
+const serverNow = () => performance.now() + NET.off;
+function mpPingBurst() { NET.samples = []; NET.haveOff = false; let n = 0; const f = () => { mpSend({ type: 'ping', c: performance.now() }); if (++n < 7) setTimeout(f, 120); }; f(); }
+setInterval(() => { if (NET.socket && NET.socket.readyState === WebSocket.OPEN) mpSend({ type: 'ping', c: performance.now() }); }, 1000);
+function mpPong(m) {
+  const now = performance.now(), rtt = now - Number(m.c);
+  if (!(rtt >= 0 && rtt < 5000) || !Number.isFinite(Number(m.s))) return;
+  NET.rtt = NET.rtt ? NET.rtt * .75 + rtt * .25 : rtt;
+  NET.samples.push({ rtt, off: Number(m.s) + rtt / 2 - now });
+  if (NET.samples.length > 8) NET.samples.shift();
+  let b = NET.samples[0];
+  for (const s of NET.samples) if (s.rtt < b.rtt) b = s;
+  if (!NET.haveOff) { NET.off = b.off; NET.haveOff = true; }
+  else {
+    const d = b.off - NET.off;
+    NET.off += Math.abs(d) > 120 ? d : d * .25;   // jump on real drift, ease otherwise
+  }
+}
+// One snapshot per sender update. Old, duplicate or reordered packets are dropped here,
+// so a late packet can never overwrite a newer car state.
+function netPush(c, q, t, sq, aNow) {
+  if (Number.isFinite(Number(sq))) { if (Number(sq) <= (c.lastSq || 0)) return; c.lastSq = Number(sq); }
+  t = Number.isFinite(t) ? t : serverNow();
+  const b = c.nb || (c.nb = []), L = b[b.length - 1], f = (k, d) => Number.isFinite(q[k]) ? q[k] : d;
+  if (L && t <= L.t) return;
+  b.push({
+    t, a: aNow,
+    x: f('x', L ? L.x : c.x), y: f('y', L ? L.y : c.y), z: f('z', L ? L.z : c.z),
+    th: f('th', L ? L.th : c.th), v: f('v', 0), vl: f('vl', 0), w: f('w', 0), sm: f('sm', 0),
+  });
+  if (b.length > 20) b.shift();
+  if (L) {
+    const dts = t - L.t, dva = aNow - (L.a || aNow);
+    if (dts > 4 && dts < 400) {
+      NET.igap = NET.igap * .85 + dts * .15;
+      NET.ijit = NET.ijit * .85 + Math.abs(dva - dts) * .15;
+    }
+  }
+  if (Number.isFinite(q.i)) c.i = q.i;
+  if (Number.isFinite(q.prog)) c.prog = q.prog;
+  if (Number.isFinite(q.cl)) c.cl = q.cl;
+  if (typeof q.fin === 'boolean') c.fin = q.fin;
+  if (Number.isFinite(q.ft)) c.ft = q.ft;
+  if (Number.isFinite(q.s)) c.s = q.s;
+  if (Number.isFinite(q.lat)) c.lat = q.lat;
+}
+// Keep the interpolation buffer as small as the connection allows: enough to hide
+// jitter, not a fixed amount that would add delay on a clean link.
+function mpTuneDelay() {
+  const gap = Math.max(20, Math.min(200, NET.igap || 33)), jit = Math.min(120, NET.ijit || 0);
+  const want = clamp(gap * 1.35 + jit * 1.1 + 10, 42, 200);
+  NET.delay = NET.delay ? NET.delay + (want - NET.delay) * .3 : want;
+}
+setInterval(mpTuneDelay, 700);
+function netApply(c) {
+  const b = c.nb; if (!b || !b.length) return;
+  const L = b[b.length - 1];
+  let rt = serverNow() - NET.delay;
+  if (!NET.haveOff || L.t < rt - 2500 || b[0].t > rt + 2500) rt = L.t;
+  let x, y, z, th, v, vl, w, sm;
+  if (rt >= L.t) {
+    // Short extrapolation along the last known velocity. Capped so a stalled link
+    // can never send a car flying across the circuit.
+    const dt = Math.min(.28, (rt - L.t) / 1000);
+    const vxs = Math.sin(L.th) * L.v + Math.cos(L.th) * L.vl, vzs = Math.cos(L.th) * L.v - Math.sin(L.th) * L.vl;
+    let wt = 0;
+    if (b.length > 1) { const P = b[b.length - 2], d = (L.t - P.t) / 1000; if (d > .001) wt = clamp(ang(L.th - P.th) / d, -4, 4); }
+    x = L.x + vxs * dt; z = L.z + vzs * dt; y = L.y; th = L.th + wt * dt; v = L.v; vl = L.vl; w = L.w; sm = L.sm;
+  } else if (rt <= b[0].t) { const F = b[0]; x = F.x; y = F.y; z = F.z; th = F.th; v = F.v; vl = F.vl; w = F.w; sm = F.sm; }
+  else {
+    let i = b.length - 2;
+    while (i > 0 && b[i].t > rt) i--;
+    const A = b[i], B = b[i + 1], f = clamp((rt - A.t) / Math.max(1, B.t - A.t), 0, 1);
+    if (Math.hypot(B.x - A.x, B.z - A.z) > 25) { x = B.x; y = B.y; z = B.z; th = B.th; v = B.v; vl = B.vl; w = B.w; sm = B.sm; }
+    else {
+      x = A.x + (B.x - A.x) * f; y = A.y + (B.y - A.y) * f; z = A.z + (B.z - A.z) * f;
+      th = A.th + ang(B.th - A.th) * f; v = A.v + (B.v - A.v) * f; vl = A.vl + (B.vl - A.vl) * f;
+      w = A.w + (B.w - A.w) * f; sm = A.sm + (B.sm - A.sm) * f;
+    }
+  }
+  c.x = x; c.y = y; c.z = z; c.th = th; c.v = v; c.vl = vl; c.w = w; c.sm = sm;
+}
+// Server-decided human contact: both cars get the same impulse, so the outcome is
+// identical on every screen. Duplicates of the same event are ignored.
+function mpApplyHit(m) {
+  if (!NET.active) return;
+  const j = Number(m.j); if (!(j > 0)) return;
+  const now = performance.now();
+  const key = Number(m.a) < Number(m.b) ? m.a + '-' + m.b : m.b + '-' + m.a;
+  for (const slot of [Number(m.a), Number(m.b)]) {
+    const c = cars.find(q => q.slot === slot);
+    if (!c || c.remote || c.fin) continue;
+    if (c.hitId === m.id) continue;
+    if (c.hitKey === key && now - (c.hitAt || 0) < 280) continue;
+    c.hitKey = key; c.hitAt = now; c.hitId = m.id;
+    const s = slot === Number(m.a) ? -1 : 1;
+    const nx = (Number(m.nx) || 0) * s, nz = (Number(m.nz) || 0) * s;
+    const push = Math.min(9, j);
+    imp(c, nx * push, nz * push, 0, 0);
+    hit(c, j * 1.3, c.x + nx * 1.2, c.z + nz * 1.2, false, nx, nz);
+  }
+}
+
+/* ---------- car state send ---------- */
+function mpCarState(c) {
+  const q = n => Math.round(n * 100) / 100, r = n => Math.round(n * 1000) / 1000;
+  return { x: q(c.x), y: q(c.y), z: q(c.z), th: r(c.th), v: q(c.v), vl: q(c.vl), w: r(c.w), sm: r(c.sm || 0), i: c.i, prog: q(c.prog), cl: c.cl, fin: c.fin, ft: q(c.ft || 0), s: c.s, lat: c.lat };
+}
+function mpTick() {
+  if (!NET.active || paused || !NET.socket || NET.socket.readyState !== WebSocket.OPEN || !me || !cars.length) return;
+  const t = Math.round(serverNow()), sq = ++NET.seq;
+  if (NET.isHost) {
+    mpSend({ type: 'world', r: NET.round, t, sq, cars: cars.filter(c => !c.remote).map(c => ({ slot: c.slot, ...mpCarState(c) })) });
+  } else {
+    const st = mpCarState(me), key = st.x + ',' + st.z + ',' + st.th + ',' + st.v;
+    if (!st.fin && key === NET.lastKey && performance.now() - NET.lastKeyAt < 1000) return;
+    NET.lastKey = key; NET.lastKeyAt = performance.now();
+    mpSend({ type: 'state', r: NET.round, t, sq, car: st });
+  }
+}
+
+/* ---------- colours, collisions, HUD ---------- */
+function mpCarColours(slot, isHuman) {
+  const p = isHuman ? NET.players.find(q => q.slot === slot) : null;
+  if (p && Array.isArray(p.lv) && p.lv.length === 3) return p.lv;
+  return MP_AI_WHITE ? MP_WHITE : [COL[(slot % 7) + 1], null, null];
+}
+function mpSwapMesh(c, lv) {
+  const old = c.m, m = mkCar(lv[0], lv[1], lv[2], true);
+  shadowize(m); m.position.copy(old.position); m.rotation.copy(old.rotation);
+  W.remove(old); c.m = m; c.fw = m.userData.fw; c.wh = m.userData.wh; c.sb = m.userData.sb; c.def = m.userData.def; W.add(m);
+}
+function mpSetCollisions(on) {
+  NET.collisions = !!on;
+  const b = mpEl('mp-col');
+  if (b) { b.classList.toggle('on', NET.collisions); b.setAttribute('aria-checked', String(NET.collisions)); b.disabled = !NET.isHost; }
+  const l = mpEl('mp-col-label'); if (l) l.textContent = NET.collisions ? 'ON' : 'OFF';
+  if (NET.active) mpHudRefresh();
+}
+function mpToggleCollisions() {
+  if (!NET.isHost || NET.started) return;
+  mpSetCollisions(!NET.collisions);
+  mpSend({ type: 'set_collisions', on: NET.collisions });
+  if (NET.active) toast('Car collisions ' + (NET.collisions ? 'ON' : 'OFF'));
+}
+function mpHudRefresh() {
+  if (!NET.active) return;
+  const h = mpEl('mp-race-hud');
+  h.classList.toggle('host', NET.isHost);
+  h.textContent = !NET.goAt && state === 'cd' ? 'WAITING FOR ALL DRIVERS…'
+    : ['ONLINE', NET.rtt ? Math.round(NET.rtt) + ' ms' : '', 'COLLISIONS ' + (NET.collisions ? 'ON' : 'OFF') + (NET.isHost ? ' · CLICK TO TOGGLE' : '')].filter(Boolean).join(' · ');
+}
+
+/* ---------- UI wiring ---------- */
+mpEl('mp-open').addEventListener('click', () => mpShow('mp-browser-view'));
+mpEl('mp-close').addEventListener('click', () => { mpPanel.classList.add('hidden'); NET.browsing = false; if (NET.connected) mpSend({ type: 'browse', on: false }); NET.chatUnread = 0; mpBadge(); });
+mpEl('mp-show-join').addEventListener('click', () => { mpShow('mp-join-view'); mpEl('mp-code-input').focus(); });
+mpEl('mp-back-join').addEventListener('click', () => mpShow('mp-browser-view'));
+mpEl('mp-create').addEventListener('click', mpCreateServer);
+mpEl('mp-refresh').addEventListener('click', () => {
+  NET.rooms = null; mpRenderRooms();
+  if (NET.connected) mpSend({ type: 'list' }); else mpEnsureSocket();
+});
+mpEl('mp-show-progress').addEventListener('change', mpRenderRooms);
+mpEl('mp-join').addEventListener('click', () => mpJoinCode(mpEl('mp-code-input').value.trim().toUpperCase()));
+mpEl('mp-code-input').addEventListener('keydown', e => { if (e.key === 'Enter') mpJoinCode(mpEl('mp-code-input').value.trim().toUpperCase()); });
+mpEl('mp-ready').addEventListener('click', () => {
+  NET.ready = !NET.ready;
+  mpSend({ type: 'ready', ready: NET.ready, lv: LV });
+  mpEl('mp-ready').textContent = NET.ready ? 'Not ready' : 'Ready';
+});
+mpEl('mp-start').addEventListener('click', () => { if (NET.isHost) mpSend({ type: 'start' }); });
+mpEl('mp-leave').addEventListener('click', () => { mpSend({ type: 'leave' }); mpLeaveRoom('You left the server.'); });
+mpEl('mp-track').addEventListener('change', () => {
+  if (!NET.isHost || NET.started) return;
+  const i = +mpEl('mp-track').value;
+  if (!(i >= 0 && i < TR.length)) return;
+  mpSend({ type: 'set_config', trackIndex: i });
+});
+mpEl('mp-srvname').addEventListener('change', () => {
+  if (!NET.isHost || NET.started) return;
+  const v = mpEl('mp-srvname').value.trim().slice(0, 28);
+  if (v) mpSend({ type: 'set_config', serverName: v });
+});
+mpEl('mp-public').addEventListener('click', () => {
+  if (!NET.isHost || NET.started) return;
+  mpSend({ type: 'set_config', public: NET.config.public === false });
+});
+mpEl('mp-col').addEventListener('click', mpToggleCollisions);
+mpEl('mp-race-hud').addEventListener('click', () => { if (NET.active) mpToggleCollisions(); });
+mpEl('mp-chat-form').addEventListener('submit', e => { e.preventDefault(); mpChatSend(); });
+mpEl('mp-chat-min').addEventListener('click', () => {
+  const chat = mpEl('mp-chat');
+  chat.classList.toggle('min');
+  const min = chat.classList.contains('min');
+  mpEl('mp-chat-min').textContent = min ? '+' : '–';
+  mpEl('mp-chat-min').title = min ? 'Show chat' : 'Minimize chat';
+  if (!min) { NET.chatUnread = 0; mpBadge(); const log = mpEl('mp-chat-log'); log.scrollTop = log.scrollHeight; mpEl('mp-chat-input').focus(); }
+});
+mpPanel.addEventListener('click', e => { if (e.target === mpPanel) { mpPanel.classList.add('hidden'); NET.browsing = false; NET.chatUnread = 0; mpBadge(); } });
+
+// Keep the browser list live while it is visible. The server also pushes on change.
+setInterval(() => {
+  if (NET.browsing && NET.connected && !mpPanel.classList.contains('hidden')) mpSend({ type: 'list' });
+}, 2500);
+
+/* ---------- game hooks ---------- */
+function mpApplyPause(value) {
+  NET.paused = !!value;
+  paused = !!value; mpEl('ps').classList.toggle('hide', !paused);
+  if (paused && gn) { gn.gain.value = 0; gn2.gain.value = 0; GG.gain.value = 0; KG.gain.value = 0; if (XG) XG.gain.value = 0; }
+}
+const mpOrigUpdate = update;
+update = function (dt) {
+  if (NET.active && state === 'cd') { hold = false; cd = (NET.goAt ? Math.min(3, (NET.goAt - serverNow()) / 1000) : 3) + dt; }
+  mpOrigUpdate(dt);
+  if (NET.active) {
+    NET.hudAcc += dt; if (NET.hudAcc >= .5) { NET.hudAcc = 0; mpHudRefresh(); }
+    NET.sendAcc += dt;
+    if (NET.sendAcc >= 1 / MP_SEND_HZ - 1e-4) { NET.sendAcc = 0; mpTick(); }
+  }
+};
+const mpOriginalStart = start;
+function mpStartLocal() {
+  NET.allowLocalStart = true; NET.goAt = 0; NET.sendAcc = 0; NET.lastKey = ''; NET.seq = 0;
+  mpApplyPause(false);
+  try { mpOriginalStart(); } finally { NET.allowLocalStart = false; }
+  hold = false; mpHudRefresh();
+  const r = NET.round;
+  requestAnimationFrame(() => requestAnimationFrame(() => mpSend({ type: 'loaded', round: r })));
+}
+start = function () {
+  if (NET.active && !NET.allowLocalStart) {
+    if (NET.isHost) { mpSend({ type: 'restart_room' }); toast('Restarting the race for everyone…'); }
+    else { mpSend({ type: 'request_restart' }); toast('Restart request sent to the host.'); }
+    return;
+  }
+  return mpOriginalStart();
+};
+const mpRestartQueue = []; let mpRestartCurrent = null;
+function mpDisplayRestartRequest() {
+  if (!NET.active || !NET.isHost || mpRestartCurrent || !mpRestartQueue.length) return;
+  mpRestartCurrent = mpRestartQueue.shift();
+  mpEl('mp-restart-message').textContent = mpRestartCurrent.name + ' requested a restart. Restart the race for everyone?';
+  mpEl('mp-restart-prompt').classList.remove('hidden');
+}
+function mpQueueRestartRequest(m) {
+  if (mpRestartCurrent?.slot === m.slot || mpRestartQueue.some(q => q.slot === m.slot)) return;
+  mpRestartQueue.push({ slot: m.slot, name: String(m.name || ('Player ' + (Number(m.slot) + 1))), requestId: m.requestId });
+  mpDisplayRestartRequest();
+}
+mpEl('mp-restart-yes').addEventListener('click', () => {
+  if (!NET.isHost || !mpRestartCurrent) return;
+  const requestId = mpRestartCurrent.requestId;
+  mpRestartCurrent = null; mpRestartQueue.length = 0; mpEl('mp-restart-prompt').classList.add('hidden');
+  mpSend({ type: 'restart_decision', accept: true, requestId });
+});
+mpEl('mp-restart-no').addEventListener('click', () => {
+  if (!NET.isHost || !mpRestartCurrent) return;
+  const request = mpRestartCurrent; mpRestartCurrent = null; mpEl('mp-restart-prompt').classList.add('hidden');
+  mpSend({ type: 'restart_decision', accept: false, requestId: request.requestId }); mpDisplayRestartRequest();
 });
 // Background tabs throttle timers, so do not let guests race ahead of frozen AI.
-// A hidden host pauses the entire room; the room resumes when the host returns,
-// unless the host had already manually paused the race.
-document.addEventListener('visibilitychange',()=>{
- if(!NET.active||!NET.isHost)return;
- if(document.hidden){mpApplyPause(true);mpSend({type:'host_visibility',hidden:true});}
- else{last=performance.now();mpSend({type:'host_visibility',hidden:false});}
+// A hidden host pauses the entire room; the room resumes when the host returns.
+document.addEventListener('visibilitychange', () => {
+  if (!NET.active || !NET.isHost) return;
+  if (document.hidden) { mpApplyPause(true); mpSend({ type: 'host_visibility', hidden: true }); }
+  else { last = performance.now(); mpSend({ type: 'host_visibility', hidden: false }); }
 });
-const mpOriginalShowMenu=showMenu;
-showMenu=function(){if(NET.active||NET.code)mpSend({type:'leave'});NET.active=false;NET.code='';NET.players=[];NET.humanSlots=[];mpRestartQueue.length=0;mpRestartCurrent=null;mpEl('mp-restart-prompt').classList.add('hidden');mpEl('mp-race-hud').classList.add('hidden');mpOriginalShowMenu()};
-window.addEventListener('beforeunload',()=>{if(NET.socket)NET.socket.close()});
+const mpOriginalShowMenu = showMenu;
+showMenu = function () {
+  if (NET.active || NET.code) mpSend({ type: 'leave' });
+  NET.active = false; NET.code = ''; NET.players = []; NET.humanSlots = []; NET.started = false;
+  mpRestartQueue.length = 0; mpRestartCurrent = null; NET.seq = 0;
+  mpEl('mp-restart-prompt').classList.add('hidden'); mpEl('mp-race-hud').classList.add('hidden');
+  mpOriginalShowMenu();
+};
+window.addEventListener('beforeunload', () => { if (NET.socket) NET.socket.close(); });
+mpConn('offline'); mpBadge();
 </script>
-</body></html>
