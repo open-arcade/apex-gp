@@ -1314,6 +1314,7 @@ const NET = {
   socket: null, connected: false, connectTries: 0, browsing: false, pending: null,
   active: false, isHost: false, slot: -1, code: '', players: [], humanSlots: [], ready: false,
   collisions: true, round: 0, goAt: 0, seq: 0, rooms: null,
+  roomsSlow: false, roomsUnsupported: false, roomsAskedAt: 0, pendingList: 0,
   samples: [], rtt: 0, off: 0, haveOff: false, delay: 80, igap: 33, ijit: 8,
   sendAcc: 0, hudAcc: 0, lastKey: '', lastKeyAt: 0, paused: false,
   config: { trackIndex: 0, laps: 3, name: '', public: true },
@@ -1353,7 +1354,12 @@ function mpEnsureSocket() {
   try { NET.socket = new WebSocket(APEX_MULTIPLAYER_SERVER); } catch (e) { mpConn('offline'); mpStatus('Could not open the multiplayer connection.'); return false; }
   NET.socket.addEventListener('open', () => {
     NET.connected = true; NET.connectTries = 0; mpConn('online'); mpPingBurst();
-    if (NET.browsing) mpSend({ type: 'browse', on: true });
+    if (NET.browsing) {
+      NET.rooms = null; NET.roomsSlow = false; NET.roomsUnsupported = false;
+      NET.roomsAskedAt = performance.now(); NET.pendingList = NET.roomsAskedAt;
+      mpSend({ type: 'browse', on: true });
+      mpRenderRooms();
+    }
     if (NET.pending) { const p = NET.pending; NET.pending = null; mpSend(p); }
   });
   NET.socket.addEventListener('message', e => { let m; try { m = JSON.parse(e.data); } catch { return; } mpHandle(m); });
@@ -1382,8 +1388,13 @@ function mpShow(view) {
   mpPanel.classList.remove('hidden');
   mpStatus('');
   if (view === 'mp-browser-view') {
-    NET.browsing = true; mpEnsureSocket();
-    if (NET.connected) mpSend({ type: 'browse', on: true });
+    NET.browsing = true;
+    if (NET.rooms === null || NET.roomsUnsupported) {
+      NET.rooms = null; NET.roomsSlow = false; NET.roomsUnsupported = false;
+    }
+    NET.roomsAskedAt = performance.now();
+    mpEnsureSocket();
+    if (NET.connected) { mpSend({ type: 'browse', on: true }); NET.pendingList = performance.now(); }
     mpRenderRooms();
   } else {
     NET.browsing = false;
@@ -1396,9 +1407,20 @@ function mpShow(view) {
 function mpTrackName(i) { return (TR[i] || TR[0]).n }
 function mpRenderRooms() {
   const box = mpEl('mp-servers'), meta = mpEl('mp-list-meta');
-  if (NET.rooms === null) {
-    box.innerHTML = '<div class="mp-empty"><span class="mp-spin"></span>Fetching servers…</div>';
+  if (NET.roomsUnsupported) {
     meta.textContent = '';
+    box.innerHTML = '<div class="mp-empty"><b>No servers available</b>The race server sent no server list. It is probably running an older version. Update server.js on Render, then press Refresh.</div>';
+    return;
+  }
+  if (NET.rooms === null) {
+    meta.textContent = '';
+    if (!NET.connected) {
+      box.innerHTML = '<div class="mp-empty"><span class="mp-spin"></span>Connecting to the race server…</div>';
+    } else if (NET.roomsSlow) {
+      box.innerHTML = '<div class="mp-empty"><b>No servers available</b>Nobody is hosting a public race right now. Create one, or join with a room code.<br><small>Press Refresh to look again.</small></div>';
+    } else {
+      box.innerHTML = '<div class="mp-empty"><span class="mp-spin"></span>Fetching servers…</div>';
+    }
     return;
   }
   const all = NET.rooms, showAll = mpEl('mp-show-progress').checked;
@@ -1424,11 +1446,13 @@ mpEl('mp-servers').addEventListener('click', e => {
 });
 function mpJoinCode(code) {
   if (!/^[A-Z0-9]{6}$/.test(code)) { mpStatus('Enter a valid six-character code.'); return; }
+  NET.pendingList = 0;
   mpStatus('Joining ' + code + '…', true);
   if (NET.socket && NET.socket.readyState === WebSocket.OPEN) mpSend({ type: 'join', code, name: mpName(), lv: LV });
   else { NET.pending = { type: 'join', code, name: mpName(), lv: LV }; mpEnsureSocket(); }
 }
 function mpCreateServer() {
+  NET.pendingList = 0;
   mpStatus('Creating server…', true);
   const payload = {
     type: 'create', name: mpName(), lv: LV, serverName: mpName() + "'s race",
@@ -1547,10 +1571,21 @@ function mpChatSend() {
 /* ---------- message handling ---------- */
 function mpHandle(m) {
   switch (m.type) {
-    case 'rooms': NET.rooms = Array.isArray(m.rooms) ? m.rooms : []; mpRenderRooms(); break;
+    case 'rooms':
+      NET.rooms = Array.isArray(m.rooms) ? m.rooms : [];
+      NET.roomsSlow = false; NET.roomsUnsupported = false; NET.pendingList = 0;
+      mpRenderRooms(); break;
     case 'created':
-    case 'joined': mpEnterLobby(m); break;
-    case 'error': mpStatus(m.message || 'Multiplayer error'); break;
+    case 'joined': NET.pendingList = 0; mpEnterLobby(m); break;
+    case 'error':
+      // A list request that is answered with an error means the server has no browser support.
+      if (NET.pendingList && !NET.code && NET.rooms === null && performance.now() - NET.pendingList < 6000) {
+        NET.pendingList = 0; NET.roomsUnsupported = true; NET.rooms = NET.rooms || [];
+        mpRenderRooms();
+        break;   // the empty state already explains this; do not show the raw protocol error
+      }
+      mpStatus(m.message || 'Multiplayer error');
+      break;
     case 'roster': {
       if (typeof m.collisions === 'boolean') NET.collisions = m.collisions;
       NET.players = m.players || NET.players;
@@ -1789,7 +1824,9 @@ mpEl('mp-show-join').addEventListener('click', () => { mpShow('mp-join-view'); m
 mpEl('mp-back-join').addEventListener('click', () => mpShow('mp-browser-view'));
 mpEl('mp-create').addEventListener('click', mpCreateServer);
 mpEl('mp-refresh').addEventListener('click', () => {
-  NET.rooms = null; mpRenderRooms();
+  NET.rooms = null; NET.roomsSlow = false; NET.roomsUnsupported = false;
+  NET.roomsAskedAt = performance.now(); NET.pendingList = performance.now();
+  mpRenderRooms();
   if (NET.connected) mpSend({ type: 'list' }); else mpEnsureSocket();
 });
 mpEl('mp-show-progress').addEventListener('change', mpRenderRooms);
@@ -1832,8 +1869,17 @@ mpPanel.addEventListener('click', e => { if (e.target === mpPanel) { mpPanel.cla
 
 // Keep the browser list live while it is visible. The server also pushes on change.
 setInterval(() => {
-  if (NET.browsing && NET.connected && !mpPanel.classList.contains('hidden')) mpSend({ type: 'list' });
+  if (!NET.browsing || NET.roomsUnsupported || mpPanel.classList.contains('hidden')) return;
+  if (NET.connected) mpSend({ type: 'list' });
+  if (!NET.pendingList) NET.pendingList = performance.now();
 }, 2500);
+// Never leave the browser spinning: after a few seconds without an answer, show the empty state.
+setInterval(() => {
+  if (!NET.browsing || NET.rooms !== null || NET.roomsUnsupported || !NET.connected) return;
+  if (NET.roomsAskedAt && performance.now() - NET.roomsAskedAt > 3500 && !NET.roomsSlow) {
+    NET.roomsSlow = true; mpRenderRooms();
+  }
+}, 500);
 
 /* ---------- game hooks ---------- */
 function mpApplyPause(value) {
