@@ -242,6 +242,21 @@ wss.on('connection', ws => {
     // Clock sync / latency probe: usable at any time, even outside a room.
     if (m.type === 'ping') return send(ws, { type: 'pong', c: m.c, s: Date.now() });
 
+    // Tab identity. The id survives a reload, so a stale connection from the same tab
+    // is dropped here. The player can then rejoin at once instead of being told they
+    // are already in a room, and no ghost player is left in the roster.
+    if (m.type === 'hello') {
+      const cid = cleanText(m.cid, 40);
+      if (!cid) return;
+      ws.cid = cid;
+      for (const other of [...wss.clients]) {
+        if (other === ws || other.cid !== cid) continue;
+        if (other.room) detach(other);
+        try { other.close(); } catch (e) {}
+      }
+      return;
+    }
+
     // Server browser: live list, pushed on change and on demand.
     if (m.type === 'browse') {
       ws.browsing = m.on !== false;
@@ -441,6 +456,6 @@ const heartbeat = setInterval(() => {
     if (!ws.isAlive) { ws.terminate(); continue; }
     ws.isAlive = false; ws.ping();
   }
-}, 30000);
+}, 10000);   // a dead tab is dropped within ~20 s even if it closed without a goodbye
 wss.on('close', () => clearInterval(heartbeat));
 server.listen(PORT, '0.0.0.0', () => console.log(`Apex GP multiplayer listening on ${PORT}`));

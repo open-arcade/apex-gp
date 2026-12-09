@@ -1293,7 +1293,6 @@ label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1e
   </div>
  </div>
  <div id="mp-status" class="mp-status" role="status"> </div>
- <div class="mp-body"><button id="mp-close" class="secondary">Close</button></div>
 </div></div>
 <div id="mp-race-hud" class="hidden">ONLINE RACE</div>
 <div id="mp-restart-prompt" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mp-restart-title">
@@ -1312,6 +1311,15 @@ const APEX_MULTIPLAYER_SERVER = window.APEX_MULTIPLAYER_SERVER || 'wss://apex-gp
 const MP_MAX = 8, MP_SEND_HZ = 30, MP_START_GRACE = 2.5, MP_AI_WHITE = true;
 const MP_WHITE = [0xffffff, 0xffffff, 0xffffff];
 const MP_LAPS = [1, 2, 3, 5, 10];
+// One id per browser tab. It survives a refresh, so the server can drop the old
+// connection when this tab reloads, and two tabs still count as two players.
+const MP_CLIENT_ID = (() => {
+  try {
+    let v = sessionStorage.getItem('apex:client');
+    if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('apex:client', v); }
+    return v;
+  } catch (e) { return Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+})();
 const NET = {
   socket: null, connected: false, connectTries: 0, browsing: false, pending: null,
   active: false, isHost: false, slot: -1, code: '', players: [], humanSlots: [], ready: false,
@@ -1355,7 +1363,9 @@ function mpEnsureSocket() {
   mpConn('connecting');
   try { NET.socket = new WebSocket(APEX_MULTIPLAYER_SERVER); } catch (e) { mpConn('offline'); mpStatus('Could not open the multiplayer connection.'); return false; }
   NET.socket.addEventListener('open', () => {
-    NET.connected = true; NET.connectTries = 0; mpConn('online'); mpPingBurst();
+    NET.connected = true; NET.connectTries = 0; mpConn('online');
+    mpSend({ type: 'hello', cid: MP_CLIENT_ID });   // lets the server drop a stale session from this tab
+    mpPingBurst();
     if (NET.browsing) {
       NET.rooms = null; NET.roomsSlow = false; NET.roomsUnsupported = false;
       NET.roomsAskedAt = performance.now(); NET.pendingList = NET.roomsAskedAt;
@@ -1446,14 +1456,21 @@ mpEl('mp-servers').addEventListener('click', e => {
   if (!btn || btn.disabled) return;
   mpJoinCode(btn.dataset.code);
 });
+function mpBusy() {
+  if (NET.busyUntil && performance.now() < NET.busyUntil) return true;
+  NET.busyUntil = performance.now() + 5000;
+  return false;
+}
 function mpJoinCode(code) {
   if (!/^[A-Z0-9]{6}$/.test(code)) { mpStatus('Enter a valid six-character code.'); return; }
+  if (mpBusy()) return;
   NET.pendingList = 0;
   mpStatus('Joining ' + code + '…', true);
   if (NET.socket && NET.socket.readyState === WebSocket.OPEN) mpSend({ type: 'join', code, name: mpName(), lv: LV });
   else { NET.pending = { type: 'join', code, name: mpName(), lv: LV }; mpEnsureSocket(); }
 }
 function mpCreateServer() {
+  if (mpBusy()) return;
   NET.pendingList = 0;
   mpStatus('Creating server…', true);
   const payload = {
@@ -1606,8 +1623,9 @@ function mpHandle(m) {
       NET.roomsSlow = false; NET.roomsUnsupported = false; NET.pendingList = 0;
       mpRenderRooms(); break;
     case 'created':
-    case 'joined': NET.pendingList = 0; mpEnterLobby(m); break;
+    case 'joined': NET.busyUntil = 0; NET.pendingList = 0; mpEnterLobby(m); break;
     case 'error':
+      NET.busyUntil = 0;
       // A list request that is answered with an error means the server has no browser support.
       if (NET.pendingList && !NET.code && NET.rooms === null && performance.now() - NET.pendingList < 6000) {
         NET.pendingList = 0; NET.roomsUnsupported = true; NET.rooms = NET.rooms || [];
@@ -1854,7 +1872,15 @@ function mpHudRefresh() {
 
 /* ---------- UI wiring ---------- */
 mpEl('mp-open').addEventListener('click', () => mpShow('mp-browser-view'));
-mpEl('mp-close').addEventListener('click', () => { mpPanel.classList.add('hidden'); NET.browsing = false; if (NET.connected) mpSend({ type: 'browse', on: false }); NET.chatUnread = 0; mpBadge(); });
+function mpClosePanel() {
+  mpPanel.classList.add('hidden');
+  NET.browsing = false;
+  if (NET.connected) mpSend({ type: 'browse', on: false });
+  NET.chatUnread = 0; mpBadge();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !mpPanel.classList.contains('hidden')) { e.stopPropagation(); mpClosePanel(); }
+}, true);
 mpEl('mp-show-join').addEventListener('click', () => { mpShow('mp-join-view'); mpEl('mp-code-input').focus(); });
 mpEl('mp-back-join').addEventListener('click', () => mpShow('mp-browser-view'));
 mpEl('mp-create').addEventListener('click', mpCreateServer);
@@ -1906,7 +1932,7 @@ mpEl('mp-chat-min').addEventListener('click', () => {
   mpEl('mp-chat-min').title = min ? 'Show chat' : 'Minimize chat';
   if (!min) { NET.chatUnread = 0; mpBadge(); const log = mpEl('mp-chat-log'); log.scrollTop = log.scrollHeight; mpEl('mp-chat-input').focus(); }
 });
-mpPanel.addEventListener('click', e => { if (e.target === mpPanel) { mpPanel.classList.add('hidden'); NET.browsing = false; NET.chatUnread = 0; mpBadge(); } });
+mpPanel.addEventListener('click', e => { if (e.target === mpPanel) mpClosePanel(); });
 
 // Keep the browser list live while it is visible. The server also pushes on change.
 setInterval(() => {
@@ -1993,6 +2019,12 @@ showMenu = function () {
   mpEl('mp-restart-prompt').classList.add('hidden'); mpEl('mp-race-hud').classList.add('hidden');
   mpOriginalShowMenu();
 };
-window.addEventListener('beforeunload', () => { if (NET.socket) NET.socket.close(); });
+// Leaving the page drops the socket at once, so the server releases the slot.
+function mpDropSocket() {
+  if (!NET.socket) return;
+  try { NET.socket.close(); } catch (e) {}
+}
+window.addEventListener('beforeunload', mpDropSocket);
+window.addEventListener('pagehide', mpDropSocket);
 mpConn('offline'); mpBadge();
 </script>

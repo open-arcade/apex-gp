@@ -143,6 +143,27 @@ function client(tag) {
   ok(!!after && !after.rooms.some(r => r.code === code), 'room removed from the browser after the host left', after && after.rooms.length);
   B.close();
   await sleep(200);
+
+  // 13. A reloaded tab drops its old connection, so it can join again at once.
+  const open = c => (c.ws.readyState === 1 ? Promise.resolve() : new Promise(r => c.ws.on('open', r)));
+  const R1 = client('R1'), R2 = client('R2');
+  await Promise.all([open(R1), open(R2)]);
+  R1.send({ type: 'hello', cid: 'tab-A' });
+  R1.send({ type: 'create', name: 'Reloader', serverName: 'Reload room' });
+  const firstRoom = await R1.take('created');
+  ok(!!firstRoom, 'first session creates a room');
+  const oldClosed = new Promise(r => R1.ws.on('close', () => r(true)));
+  R2.send({ type: 'hello', cid: 'tab-A' });
+  const kicked = await Promise.race([oldClosed, sleep(2500).then(() => false)]);
+  ok(kicked === true, 'the old connection is dropped when the same tab reconnects');
+  await sleep(300);
+  R2.send({ type: 'create', name: 'Reloader', serverName: 'Reload room' });
+  const secondRoom = await R2.take('created');
+  ok(!!secondRoom, 'the reloaded tab can create again straight away', secondRoom && secondRoom.code);
+  const roomsNow = (await (async () => { R2.send({ type: 'list' }); return R2.take('rooms'); })());
+  ok(!!roomsNow && roomsNow.rooms.length === 1 && roomsNow.rooms[0].players === 1, 'no ghost player left in the browser', roomsNow && roomsNow.rooms);
+  R2.close();
+  await sleep(200);
   console.log(failures ? '\n' + failures + ' CHECK(S) FAILED' : '\nALL CHECKS PASSED');
   process.exit(failures ? 1 : 0);
 })().catch(e => { console.error('TEST CRASH', e); process.exit(2); });
