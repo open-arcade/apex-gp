@@ -177,7 +177,7 @@ const TR=[
 {n:'Marina Bay',c:'Singapore',s:1.3,w:11,lk:1,lr:150,tr:30,bl:80,hs:0,p:[[0,0],[220,0],[440,0],[452,2],[464,8],[472,16],[478,28],[480,40],[480,120],[482,132],[488,144],[496,152],[508,158],[520,160],[680,160],[692,162],[704,168],[712,176],[718,188],[720,200],[720,380],[718,392],[712,404],[704,412],[692,418],[680,420],[600,420],[588,422],[576,428],[568,436],[562,448],[560,460],[560,520],[558,532],[552,544],[544,552],[532,558],[520,560],[300,560],[288,558],[276,552],[268,544],[262,532],[260,520],[260,440],[258,428],[252,416],[244,408],[232,402],[220,400],[100,400],[88,398],[76,392],[68,384],[62,372],[60,360],[60,240],[58,228],[52,216],[44,208],[32,202],[20,200],[-160,200],[-172,198],[-184,192],[-192,184],[-198,172],[-200,160],[-200,40],[-198,28],[-192,16],[-184,8],[-172,2],[-160,0]]}];
 const COL=[0xd9161c,0xaab4be,0x1d46b8,0xff8a1f,0x0c8a66,0x7b3fb5,0xf0c419,0x12b5d6],NM=['You','Rossi','Meyer','Tanaka','Silva','Dubois','Novak','Clarke'];
 const LV=(()=>{try{const a=JSON.parse(localStorage.getItem('apex:lv'));if(Array.isArray(a)&&a.length==3)return a}catch(e){}return[0xd9161c,0x1a1c22,0xf4f4f4]})();COL[0]=LV[0];
-let SC,yaw=.6,spinV=.5,drag=false,moved=0,lx=0,LVo=false,paused=false,VM=1,VE=1,VS=1,hold=false,TS=0;
+let SC,yaw=.6,spinV=.5,drag=false,moved=0,lx=0,LVo=false,paused=false,VM=1,VE=1,VS=1,hold=false;
 try{const a=JSON.parse(localStorage.getItem('apex:vol'));if(Array.isArray(a))[VM,VE,VS]=a}catch(e){}
 function togglePause(){
  if(state==='menu'||state==='lobby')return;
@@ -460,7 +460,7 @@ function aiCtrl(c,dt){const hw=T.w/2,K=AIP[AIL],L=AIL;if(c.iq==null)c.iq=.7+Math
 
 const hAt=s=>{let f=s/T.ds;const i=Math.floor(f);f-=i;const a=((i%N)+N)%N;return T.y[a]*(1-f)+T.y[(a+1)%N]*f};
 function step(c,dt,on){if(c.remote){netApply(c);return}let thr=0,brk=0,st=0;
- if(on){if(c.ai){aiCtrl(c,dt);thr=c.thr;brk=c.brk;st=c.steer}else{const k=c.kb,U=k===1?keys.KeyW:k===2?keys.ArrowUp:keys.ArrowUp||keys.KeyW,Dn=k===1?keys.KeyS:k===2?keys.ArrowDown:keys.ArrowDown||keys.KeyS,Rt=k===1?keys.KeyD:k===2?keys.ArrowRight:keys.ArrowRight||keys.KeyD,Lf=k===1?keys.KeyA:k===2?keys.ArrowLeft:keys.ArrowLeft||keys.KeyA;thr=+!!U;brk=+!!Dn;st=clamp((Rt?1:0)-(Lf?1:0)+(k?0:TS),-1,1)}}
+ if(on){if(c.ai){aiCtrl(c,dt);thr=c.thr;brk=c.brk;st=c.steer}else{const k=c.kb,U=k===1?keys.KeyW:k===2?keys.ArrowUp:keys.ArrowUp||keys.KeyW,Dn=k===1?keys.KeyS:k===2?keys.ArrowDown:keys.ArrowDown||keys.KeyS,Rt=k===1?keys.KeyD:k===2?keys.ArrowRight:keys.ArrowRight||keys.KeyD,Lf=k===1?keys.KeyA:k===2?keys.ArrowLeft:keys.ArrowLeft||keys.KeyA;thr=+!!U;brk=+!!Dn;st=clamp((Rt?1:0)-(Lf?1:0),-1,1)}}
  c.thr=thr;c.sm+=(st-c.sm)*Math.min(1,dt*9);
  const t0=T.tan[c.i],hd=Math.cos(ang(c.th-Math.atan2(t0.x,t0.z))),u0=Math.abs(c.v),lw=c.wh.reduce((a,q)=>a+(q.w.parent!==c.m),0),off=Math.abs(c.lat)>T.w/2+1.6,
  eng=thr*20*(1-.5*c.dmg)*Math.max(0,1-c.v/105)*(lw>1?0:lw?.35:1),bra=brk*45,gf=Math.sqrt(1-Math.min(.9,((eng+bra)/70)**2)),am=Math.min(44,32+.4*u0),
@@ -486,9 +486,21 @@ function step(c,dt,on){if(c.remote){netApply(c);return}let thr=0,brk=0,st=0;
 const CZ=[-1.8,.5,2.8],vx=c=>Math.sin(c.th)*c.v+Math.cos(c.th)*c.vl,vz=c=>Math.cos(c.th)*c.v-Math.sin(c.th)*c.vl;
 function setV(c,X,Z){c.v=Math.sin(c.th)*X+Math.cos(c.th)*Z;c.vl=Math.cos(c.th)*X-Math.sin(c.th)*Z}
 function thud(j){if(!AC||paused)return;const tn=AC.currentTime;if(tn-(thud.t||0)<.09)return;thud.t=tn;const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=60+Math.random()*40;g.gain.value=Math.min(.12,j*.015)*VM*VS;g.gain.setTargetAtTime(0,AC.currentTime,.06);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+.3)}
-function hit(c,j,x,z,fr,dx,dz){if(j<.6)return;if(c===me||(SP&&c.kb))thud(j);softHit(c,x,z,dx,dz,j);c.dmg=Math.min(1,c.dmg+j*.012);c.sh=Math.max(c.sh,Math.min(1.4,j*.12));c.rv+=(Math.random()-.5)*j*.5;spark(x,c.y+.4,z,Math.min(24,j*3|0),8+j);
+/* One felt contact per car every 100 ms: a single touch can hit several contact
+   points, and without this each point would stack damage and noise. A light rub
+   costs nothing but sparks and a quiet knock. Only a solid impact (j > 4) takes
+   damage and can break a part. */
+function hit(c,j,x,z,fr,dx,dz){if(j<.6)return;
+ const now=performance.now(),solid=j>4,felt=now-(c.hitT||0)>=100;
+ spark(x,c.y+.4,z,Math.min(solid?26:8,j*(solid?3:1.2)|0),solid?8+j:4+j);
+ if(!felt)return;
+ c.hitT=now;
+ if(c===me||(SP&&c.kb))thud(solid?j:j*.45);
+ softHit(c,x,z,dx,dz,j);
+ if(!solid)return;
+ c.dmg=Math.min(1,c.dmg+j*.02);c.sh=Math.max(c.sh,Math.min(1.6,j*.16));c.rv+=(Math.random()-.5)*j*.6;
  const sn=Math.sin(c.th),cs=Math.cos(c.th),ex=x-c.x,ez=z-c.z,lx=ex*cs-ez*sn,lz=ex*sn+ez*cs;
- for(const p of c.m.userData.parts){if(p.parent!==c.m)continue;const hp=p.userData.hp,th=p.userData.th;if(j>th&&Math.hypot(hp.x-lx,hp.z-lz)<(p.userData.k==='w'?1.7:2.4)&&Math.random()<(j-th)/10+.12)det(c,p,j,dx,dz)}}
+ for(const p of c.m.userData.parts){if(p.parent!==c.m)continue;const hp=p.userData.hp,th=p.userData.th;if(j>th*1.5&&Math.hypot(hp.x-lx,hp.z-lz)<(p.userData.k==='w'?1.7:2.4)&&Math.random()<(j-th*1.5)/16)det(c,p,j,dx,dz)}}
 function nidx(x,z,i){let b=1e12,bi=i;for(let k=-20;k<=20;k++){const j=(i+k+N)%N,p=T.pts[j],d=(p.x-x)**2+(p.z-z)**2;if(d<b){b=d;bi=j}}return bi}
 function gAt(x,z,i){const p=T.pts[i],t=T.tan[i];return Math.abs((x-p.x)*-t.z+(z-p.z)*t.x)<T.w/2+24?T.y[i]+.04:-.1}
 function det(c,p,j,dx,dz){if(p.parent!==c.m)return;const q=new THREE.Quaternion(),wh=p.userData.k==='w',r=()=>Math.random()-.5;
@@ -506,6 +518,8 @@ function collide(){
   if(typeof NET!=='undefined'&&NET.active&&(!NET.collisions||state==='cd'||(state==='race'&&clock<MP_START_GRACE)))return;
   for(let it=0;it<2;it++)for(let a=0;a<cars.length;a++)for(let b=a+1;b<cars.length;b++){const A=cars[a],B=cars[b];
   if((A.x-B.x)**2+(A.z-B.z)**2>64)continue;
+  // A car that just reset to the track is a ghost: drive through it.
+  if(typeof mpGhost==='function'&&(mpGhost(A)||mpGhost(B)))continue;
   // Remote cars are snapshots. Resolve the collision only on the locally simulated
   // car(s): this works both for a guest hitting a remote AI and the host's AI
   // reacting to a remote human player's position.
@@ -519,14 +533,15 @@ function collide(){
    const nx=dx/d,nz=dz/d,pen=(2.4-d)*.5,mx=(ax+bx)/2,mz=(az+bz)/2,rax=mx-A.x,raz=mz-A.z,rbx=mx-B.x,rbz=mz-B.z;
    const correction=moveA&&moveB?pen:pen*2;
    if(moveA){A.x-=nx*correction;A.z-=nz*correction}if(moveB){B.x+=nx*correction;B.z+=nz*correction}
-   // Separate at once (no pass-through), but leave the momentum to the authoritative
-   // 'hit' event from the server: both cars then feel the same impulse.
-   if(humanPair)continue;
    let [pax,paz]=pv(A,rax,raz),[pbx,pbz]=pv(B,rbx,rbz);const vn=(pbx-pax)*nx+(pbz-paz)*nz;
    const fx=moveA?A:B;
    if(vn>=0){if(clock-(fx.skT||-1)>.06){fx.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,1,5)}continue}
    const ca=raz*nx-rax*nz,cb=rbz*nx-rbx*nz,den=(moveA?1+ca*ca/2.6:0)+(moveB?1+cb*cb/2.6:0),j=-1.25*vn*(aa?.55:1)/den;
    if(moveA)imp(A,-j*nx,-j*nz,rax,raz);if(moveB)imp(B,j*nx,j*nz,rbx,rbz);
+   // Two human cars: this car takes its impulse now, so a touch is felt at once and
+   // not one network round trip later. The server still sends its own event, which
+   // is used if this client missed the contact; the key check stops a double push.
+   if(humanPair){const key=(A.slot<B.slot?A.slot+'-'+B.slot:B.slot+'-'+A.slot),ht=performance.now();if(moveA){A.hitKey=key;A.hitAt=ht}if(moveB){B.hitKey=key;B.hitAt=ht}}
    if(clock-(fx.skT||-1)>.04){fx.skT=clock;spark(mx,Math.max(A.y,B.y)+.4,mz,Math.min(20,3+(j*2|0)),6+j)}
    const tx=-nz,tz=nx;[pax,paz]=pv(A,rax,raz);[pbx,pbz]=pv(B,rbx,rbz);
    const vt=(pbx-pax)*tx+(pbz-paz)*tz,ta=raz*tx-rax*tz,tb=rbz*tx-rbx*tz,tden=(moveA?1+ta*ta/2.6:0)+(moveB?1+tb*tb/2.6:0),jt=clamp(-vt/tden,-.35*j,.35*j);
@@ -600,7 +615,7 @@ function hud(dt){const v=Math.abs(me.v),g=Math.min(8,1+Math.floor(v/11)),f0=clam
  if(HT>=.05){HT=0;const n=Math.round((v<.5&&f<.1?0:.25+.75*f)*15),pb=ls.g('apex:'+TR[ti].n),lt=me.cl>=0?clock-me.lapStart:0;
   sT(E.kmh,Math.round(v*3.6));sT(E.gr,me.v<-.5?'R':v<.5?'N':g);if(RVn!==n){RVn=n;RV.forEach((e,i)=>e.style.opacity=i<n?1:.16)}
   sH(E.tl,`<div class="lp">Lap ${Math.min(laps,Math.max(1,me.cl+1))}${mode==='race'?' / '+laps:''}</div><div class="tm">${fmt(lt)}</div><div class="sb"><span>Last</span>${fmt(me.last)}</div><div class="sb"><span>Best</span>${fmt(Math.min(me.best,pb))}</div>${gh&&isFinite(gd)?`<div class="sb" style="color:${gd<0?'#5fdc82':'#ff7a6b'}"><span>Ghost</span>${gd>0?'+':''}${gd.toFixed(3)}</div>`:''}`);
-  const hq=hold&&state==='cd',fs=hq?'min(7vw,34px)':'';if(E.big._f!==fs){E.big._f=fs;E.big.style.fontSize=fs}sT(E.big,hq?'Tilt your phone or tap a pedal to start':state==='cd'?Math.ceil(cd):(clock<1?'GO':''))}
+  const hq=hold&&state==='cd',fs=hq?'min(7vw,34px)':'';if(E.big._f!==fs){E.big._f=fs;E.big.style.fontSize=fs}sT(E.big,hq?'Tap the throttle to start':state==='cd'?Math.ceil(cd):(clock<1?'GO':''))}
  if(HS>=.2){HS=0;const r=rank();E.tr.classList.toggle('hide',mode!=='race');sH(E.st,mode==='race'?r.map((c,i)=>`<div class="${c===me?'me':''}"><i style="background:${hc(COL[c.j])}"></i><b>${i+1}</b><span>${c.name}</span><em>${i?'+'+Math.max(0,(r[i-1].prog-c.prog)*T.ds/Math.max(c.v,25)).toFixed(1):''}</em></div>`).join(''):'')}
  if(!(FR&1)){mc.clearRect(0,0,150,150);mc.drawImage(T.mm,0,0);cars.forEach(c=>{mc.fillStyle=hc(COL[c.j]);mc.beginPath();mc.arc(75+(c.x-T.b.cx)*T.sc,75+(c.z-T.b.cz)*T.sc,c===me?5:3.5,0,7);mc.fill();if(c===me){mc.strokeStyle='#fff';mc.lineWidth=2;mc.stroke()}})}
  if(AC&&gn){gn2.gain.value=0;if(PN1)PN1.pan.value=0;gn.gain.value=.045*VM*VE;osc.frequency.value=70+f*150+g*10;
@@ -707,7 +722,9 @@ $('spbk').onclick=()=>{$('spc').classList.add('hide');$('menu').classList.remove
 $('spn').onclick=e=>{const b=e.target.closest('button');if(!b)return;[...$('spn').children].forEach(x=>x.classList.toggle('on',x===b))};
 $('spnx').onclick=()=>{SPC={n:+$('spn').querySelector('.on').dataset.n,df:+$('spdf').value,laps:+$('splp').value};$('spc').classList.add('hide');spTracks()};
 $('go').addEventListener('click',e=>{if($('menu').classList.contains('sp')){e.stopImmediatePropagation();spLobby()}},true);
-addEventListener('keydown',e=>{if(e.repeat)return;const k=e.code;
+/* Keys typed into a text field must stay with the field: no game controls, no preventDefault. */
+function typingIn(e){const t=e.target;if(!t||!t.tagName)return false;const n=t.tagName.toLowerCase();return n==='input'||n==='textarea'||n==='select'||t.isContentEditable}
+addEventListener('keydown',e=>{if(e.repeat||typingIn(e))return;const k=e.code;
  if(state==='lobby'&&!lobGo){const m={KeyA:[0,-1],KeyD:[0,1],ArrowLeft:[1,-1],ArrowRight:[1,1]}[k],pi=k==='KeyW'||k==='KeyS'?0:k==='ArrowUp'||k==='ArrowDown'?1:-1;
   if(m){const p=LP[m[0]];if(!p.r){p.h=(p.h+m[1]+12)%12;lobCar(m[0]);lobTxt()}}
   else if(pi>=0){LP[pi].r=k==='KeyW'||k==='ArrowUp';lobTxt();if(LP.every(p=>p.r)){lobGo=true;$('spl').classList.add('go');setTimeout(()=>{if(state==='lobby')startSplit()},1400)}}
@@ -743,7 +760,7 @@ function loop(now){requestAnimationFrame(loop);const raw=now-last,dt=Math.max(0,
  if(!paused&&!backgroundHost){const rt=Math.min(.1,raw/1000);if(SP&&SP.race&&rt>.034){let rm=rt;while(rm>1e-4){const d=Math.min(.033,rm);update(d);rm-=d}}else update(dt)}else if(paused&&gn){gn.gain.value=0;gn2.gain.value=0;GG.gain.value=0;KG.gain.value=0;if(XG)XG.gain.value=0}
  if(backgroundHost)return;SKY.position.copy(cam.position);if(me&&state!=='menu'){sun.position.set(me.x+130,me.y+230,me.z+90);sun.target.position.set(me.x,me.y,me.z)}else if(SC){sun.position.set(SC.position.x+130,SC.position.y+230,SC.position.z+90);sun.target.position.copy(SC.position)}if(state==='lobby')lobbyRender();else if(SP&&SP.race&&state!=='menu')splitRender();else{mirrorsRender();R.render(S,cam)}}
 
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();
+addEventListener('keydown',e=>{if(typingIn(e))return;keys[e.code]=true;if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault();
  if(state==='menu'||state==='lobby')return;
  if(e.code==='Escape'||e.code==='KeyP')togglePause();
  if(SP){if(!e.repeat&&(e.code==='KeyC'||e.code==='KeyV')){const q=SP.p[e.code==='KeyC'?0:1];if(q)q.cam=((q.cam|0)+1)%3}}else{if(e.code==='KeyC')camMode=(camMode+1)%3;if(/^(Digit|Numpad)[123]$/.test(e.code))camMode=+e.code.slice(-1)-1}
@@ -781,9 +798,7 @@ build(TR[0]);sel();requestAnimationFrame(loop);
 
 (() => {
   const mobile = matchMedia("(pointer: coarse)").matches;
-  let tiltEnabled = false;
-  let tiltGamma = 0;
-  let touchSteer = 0;
+
   let rotateDismissed = false;
 
   // 1. Mobile layout and controls
@@ -831,17 +846,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
     }
     #mobile-controls #mobile-brake {
       background: rgba(190,55,50,.78);
-    }
-    #mobile-controls #tilt-toggle {
-      position: absolute;
-      left: 50%;
-      transform: translateX(-50%);
-      top: calc(46px + env(safe-area-inset-top));
-      width: auto;
-      height: auto;
-      padding: 9px 13px;
-      font: 600 13px system-ui, sans-serif;
-      border-radius: 8px;
     }
     #rotate-screen {
       display: none;
@@ -905,7 +909,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
         <button id="mobile-brake" aria-label="Brake">▼</button>
         <button id="mobile-throttle" aria-label="Accelerate">▲</button>
       </div>
-      <button id="tilt-toggle">Enable tilt steering</button>
       <button id="mobile-cam" aria-label="Change camera">📷</button>
     </div>
     <div id="rotate-screen">
@@ -919,7 +922,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
   `);
 
   const rotateScreen = document.getElementById("rotate-screen");
-  const tiltButton = document.getElementById("tilt-toggle");
 
   // 2. Fullscreen (browsers need a tap first, so it starts on the first touch) and landscape lock.
   function goFull() {
@@ -954,6 +956,24 @@ build(TR[0]);sel();requestAnimationFrame(loop);
     ["touchend", "click", "keydown"].forEach(t => document.addEventListener(t, first));
   }
 
+  // A phone keyboard can take the page out of fullscreen while you type a name or a
+  // chat message. Remember that, then go back to fullscreen as soon as typing is over:
+  // on the next tap, but never while a text field still has focus.
+  let fullLostForTyping = false;
+  const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const isField = el => !!(el && el.matches && el.matches("input,textarea,select"));
+  function restoreFullAfterTyping() {
+    if (isFull()) { fullLostForTyping = false; return; }
+    if (!fullLostForTyping || isField(document.activeElement)) return;
+    fullLostForTyping = false;
+    goFull();
+  }
+  if (mobile) {
+    document.addEventListener("focusin", e => { if (isField(e.target) && isFull()) fullLostForTyping = true; });
+    document.addEventListener("focusout", () => setTimeout(restoreFullAfterTyping, 120));
+    document.addEventListener("pointerup", restoreFullAfterTyping, { passive: true });
+  }
+
   // Block every kind of zoom: pinch, Safari gestures, and double-tap.
   ["gesturestart", "gesturechange", "gestureend"].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
   document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
@@ -978,20 +998,11 @@ build(TR[0]);sel();requestAnimationFrame(loop);
     ["mobile-brake", "KeyS"]
   ];
 
-  function refreshTiltSteering() {
-    TS = 0;
-    if (!tiltEnabled || touchSteer !== 0) return;
-    const a = Math.abs(tiltGamma);
-    TS = a < 4 ? 0 : Math.sign(tiltGamma) * Math.min(1, (a - 4) / 22);
-  }
-
   function releaseTouchControls() {
-    touchSteer = 0;
     controls.forEach(([id, code]) => {
       keys[code] = false;
       document.getElementById(id).classList.remove("active");
     });
-    refreshTiltSteering();
   }
 
   controls.forEach(([id, code]) => {
@@ -1002,9 +1013,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
       button.setPointerCapture(event.pointerId);
       button.classList.add("active");
 
-      if (code === "KeyA") touchSteer = -1;
-      if (code === "KeyD") touchSteer = 1;
-
       keys[code] = true;
       hold = false;
     });
@@ -1013,11 +1021,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
       if (event) event.preventDefault();
       button.classList.remove("active");
       keys[code] = false;
-
-      if (code === "KeyA" || code === "KeyD") {
-        touchSteer = 0;
-        refreshTiltSteering();
-      }
     };
 
     button.addEventListener("pointerup", release);
@@ -1025,54 +1028,10 @@ build(TR[0]);sel();requestAnimationFrame(loop);
     button.addEventListener("lostpointercapture", release);
   });
 
-  // 4. Tilt steering. iOS may require permission after a button tap.
-  async function enableTilt(auto) {
-    if (tiltEnabled) return;
-    try {
-      if (
-        typeof DeviceOrientationEvent !== "undefined" &&
-        typeof DeviceOrientationEvent.requestPermission === "function"
-      ) {
-        const permission =
-          await DeviceOrientationEvent.requestPermission();
-
-        if (permission !== "granted") {
-          if (!auto) alert("Motion access was not granted. Use the touch controls.");
-          return;
-        }
-      }
-
-      if (!("DeviceOrientationEvent" in window)) {
-        if (!auto) alert("Tilt steering isn't supported by this browser.");
-        return;
-      }
-
-      tiltEnabled = true;
-      tiltButton.textContent = "Tilt steering enabled";
-      tiltButton.style.display = "none";
-
-      window.addEventListener("deviceorientation", event => {
-        if (event.gamma == null || event.beta == null) return;
-        // Steering-wheel angle of the screen, whatever the screen orientation.
-        const d = Math.PI / 180, b = event.beta * d, g = event.gamma * d;
-        const o = (((screen.orientation ? screen.orientation.angle : window.orientation) || 0) % 360 + 360) % 360;
-        const vx = Math.cos(b) * Math.sin(g), vy = Math.sin(b);
-        const sv = o === 90 ? vy : o === 270 ? -vy : o === 180 ? -vx : vx;
-        tiltGamma = Math.asin(Math.max(-1, Math.min(1, sv))) / d;
-        if (hold && Math.abs(tiltGamma) > 8) hold = false;
-        refreshTiltSteering();
-      });
-    } catch (_) {
-      if (!auto) alert("Could not enable tilt steering. Try the touch controls.");
-    }
-  }
-
-  tiltButton.addEventListener("click", () => enableTilt());
-
+  // 4. Touch controls only: the on-screen buttons steer and drive the car.
   document.getElementById("rotate-continue").addEventListener("click", () => {
     rotateDismissed = true;
     rotateScreen.classList.add("dismissed");
-    enableTilt();
   });
 
   // 5. Preserve existing start/menu behaviour while adding mobile handling.
@@ -1087,7 +1046,6 @@ build(TR[0]);sel();requestAnimationFrame(loop);
       rotateScreen.classList.remove("dismissed");
       requestLandscape();
       hold = true;
-      enableTilt(true);
     }
   };
 
@@ -1162,7 +1120,7 @@ label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1e
 .mp-status.ok{color:#176b3b}
 .mp-mini{padding:8px 11px!important;font-size:12px!important;background:transparent!important;color:#15181b!important}
 .mp-mini:hover{background:#15181b!important;color:#ffd21f!important}
-.mp-mini.on{background:#ffd21f!important}
+.mp-mini.on{background:#ffd21f!important;color:#15181b!important}
 /* server browser */
 .mp-name-row{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:end}
 .mp-list-head{display:flex;align-items:center;gap:10px;margin-top:8px;border-bottom:2px solid #15181b;padding-bottom:6px}
@@ -1245,6 +1203,10 @@ label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1e
 .mp-chat-form button{padding:8px 12px!important;background:#ffd21f!important;color:#15181b!important;border:0!important;font-size:12px!important}
 #mp-race-hud{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:12;padding:6px 12px;background:#15181be8;color:#ffd21f;font:700 14px "Barlow Condensed",sans-serif;letter-spacing:.08em;pointer-events:none}
 #mp-race-hud.host{pointer-events:auto;cursor:pointer}
+#mp-reset{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:14;display:flex;flex-direction:column;align-items:center;gap:3px;padding:12px 28px;border:0;background:#ffd21f;color:#15181b;font:800 17px/1 "Barlow Condensed",sans-serif;letter-spacing:.07em;text-transform:uppercase;cursor:pointer;box-shadow:0 12px 34px #000a}
+#mp-reset small{font:700 10px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:none;opacity:.72}
+#mp-reset:hover{background:#ffe14d}
+#mp-reset.hidden{display:none!important}
 #mp-restart-prompt{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:18px;background:rgba(4,7,10,.78);font-family:Barlow,system-ui,sans-serif;color:#15181b}
 #mp-restart-prompt.hidden{display:none!important}#mp-restart-card{width:min(440px,100%);padding:26px;background:#dfe1dc;box-shadow:0 22px 80px #000b;border-top:5px solid #ffd21f}
 #mp-restart-kicker,.mp-restart-kicker{font-size:11px;font-weight:800;letter-spacing:.18em;color:#686e73}#mp-restart-card h2{margin:8px 0 10px;font:800 38px/.95 "Barlow Condensed",sans-serif;text-transform:uppercase}#mp-restart-message{margin:0;color:#50565b;font-size:15px}
@@ -1295,6 +1257,7 @@ label,.mp-label{display:block;font:700 11px Barlow,sans-serif;letter-spacing:.1e
  <div id="mp-status" class="mp-status" role="status"> </div>
 </div></div>
 <div id="mp-race-hud" class="hidden">ONLINE RACE</div>
+<button id="mp-reset" class="hidden" type="button">Reset car<small>Back to the track</small></button>
 <div id="mp-restart-prompt" class="hidden" role="dialog" aria-modal="true" aria-labelledby="mp-restart-title">
  <div id="mp-restart-card"><div class="mp-restart-kicker">ROOM REQUEST</div><h2 id="mp-restart-title">Restart requested</h2><p id="mp-restart-message">A player has requested a restart.</p>
   <div id="mp-restart-actions"><button id="mp-restart-yes">Restart for everyone</button><button id="mp-restart-no" class="secondary">Decline</button></div>
@@ -1487,10 +1450,10 @@ function mpRenderRoster() {
   mpEl('mp-count').textContent = list.length + '/' + MP_MAX;
   mpEl('mp-roster').innerHTML = list.map(p =>
     '<li' + (p.slot === NET.slot ? ' class="me"' : '') + '><span class="mp-rname">' + mpSwatch(p.lv) +
-    '<span>' + mpEscape(p.name || 'Driver') + '</span>' + (p.slot === 0 ? '<em>host</em>' : '') + '</span>' +
+    '<span>' + mpEscape(p.name || 'Driver') + '</span>' + (p.slot === (NET.hostSlot || 0) ? '<em>host</em>' : '') + '</span>' +
     '<span class="mp-ready' + (p.ready ? '' : ' no') + '">' + (p.ready ? 'Ready' : 'Waiting') + '</span></li>'
   ).join('') || '<li><span class="mp-rname"><span>No drivers yet</span></span></li>';
-  const host = list.find(p => p.slot === 0);
+  const host = list.find(p => p.slot === (NET.hostSlot || 0));
   mpEl('mp-host-line').innerHTML = 'Host: <b>' + mpEscape(host ? host.name : '—') + '</b>' + (NET.isHost ? ' · you' : '');
 }
 function mpRenderConfig() {
@@ -1538,6 +1501,7 @@ function mpRenderConfig() {
 function mpRenderLobby() { mpRenderRoster(); mpRenderConfig(); }
 function mpEnterLobby(m) {
   NET.code = m.code; NET.slot = m.slot; NET.isHost = !!m.host; NET.ready = !!m.ready;
+  NET.hostSlot = Number.isInteger(m.hostSlot) ? m.hostSlot : 0;
   NET.collisions = m.collisions !== false; NET.players = m.players || [];
   NET.humanSlots = NET.players.map(p => p.slot);
   NET.config = Object.assign({ trackIndex: ti, laps: +$('lp').value || 3, name: m.code + ' race', public: true }, m.config || {});
@@ -1636,6 +1600,7 @@ function mpHandle(m) {
       break;
     case 'roster': {
       if (typeof m.collisions === 'boolean') NET.collisions = m.collisions;
+      if (Number.isInteger(m.hostSlot)) NET.hostSlot = m.hostSlot;
       NET.players = m.players || NET.players;
       NET.humanSlots = NET.players.map(p => p.slot);
       const mine = NET.players.find(p => p.slot === NET.slot);
@@ -1708,9 +1673,28 @@ function mpHandle(m) {
         c.name = 'AI Driver ' + (m.slot + 1); c.wasMe = false; c.lane = c.off || 0; c.skill = df * .98; c.nb = []; c.lastSq = 0;
         if (NET.active && MP_AI_WHITE && W) mpSwapMesh(c, MP_WHITE);
       }
+      if (Number.isInteger(m.hostSlot)) NET.hostSlot = m.hostSlot;
       NET.players = m.players || NET.players.filter(p => p.slot !== m.slot);
       NET.humanSlots = NET.players.map(p => p.slot);
       if (NET.active) toast('A driver left. AI takes the car.'); else if (NET.code) mpRenderLobby();
+      break;
+    }
+    case 'respawned': {
+      const c = cars.find(q => q.slot === m.slot);
+      if (c) c.ghostUntil = performance.now() + Math.max(0, Number(m.until) - serverNow());
+      break;
+    }
+    // The old host left and the server moved the host role to this player.
+    case 'host': {
+      const wasHost = NET.isHost;
+      NET.isHost = true;
+      NET.hostSlot = Number.isInteger(m.slot) ? m.slot : 0;
+      if (NET.active) {
+        if (typeof m.paused === 'boolean') mpApplyPause(m.paused);
+        mpTakeOverHost();
+        mpHudRefresh();
+      } else if (NET.code) mpRenderLobby();
+      if (!wasHost) toast('You are now the host. You can change the race settings.');
       break;
     }
     case 'left': mpLeaveRoom(m.reason === 'host_left' ? 'The host closed the server.' : 'You left the server.'); break;
@@ -1809,14 +1793,15 @@ function mpApplyHit(m) {
   for (const slot of [Number(m.a), Number(m.b)]) {
     const c = cars.find(q => q.slot === slot);
     if (!c || c.remote || c.fin) continue;
+    if (mpGhost(c)) continue;
     if (c.hitId === m.id) continue;
     if (c.hitKey === key && now - (c.hitAt || 0) < 280) continue;
     c.hitKey = key; c.hitAt = now; c.hitId = m.id;
     const s = slot === Number(m.a) ? -1 : 1;
     const nx = (Number(m.nx) || 0) * s, nz = (Number(m.nz) || 0) * s;
-    const push = Math.min(9, j);
+    const push = Math.min(16, j);
     imp(c, nx * push, nz * push, 0, 0);
-    hit(c, j * 1.3, c.x + nx * 1.2, c.z + nz * 1.2, false, nx, nz);
+    hit(c, j, c.x + nx * 1.2, c.z + nz * 1.2, false, nx, nz);
   }
 }
 
@@ -1959,6 +1944,7 @@ update = function (dt) {
   if (NET.active && state === 'cd') { hold = false; cd = (NET.goAt ? Math.min(3, (NET.goAt - serverNow()) / 1000) : 3) + dt; }
   mpOrigUpdate(dt);
   if (NET.active) {
+    mpResetTick();
     NET.hudAcc += dt; if (NET.hudAcc >= .5) { NET.hudAcc = 0; mpHudRefresh(); }
     NET.sendAcc += dt;
     if (NET.sendAcc >= 1 / MP_SEND_HZ - 1e-4) { NET.sendAcc = 0; mpTick(); }
@@ -1981,6 +1967,57 @@ start = function () {
   }
   return mpOriginalStart();
 };
+/* ---------- back to the track (online) ---------------------------------
+   A lost wheel can leave a car stuck. Three seconds after the first wheel is
+   gone, a reset button appears: the car goes back to the middle of the track
+   with full health and is a ghost (no car-to-car contact) for three seconds. */
+const MP_GHOST_MS = 3000, MP_RESET_DELAY = 3, MP_RESET_LOCK_MS = 4000;
+function mpGhost(c) { return !!c && !!c.ghostUntil && performance.now() < c.ghostUntil }
+function mpLostWheels(c) {
+  if (!c || !c.wh) return 0;
+  let n = 0;
+  for (const w of c.wh) if (w.w.parent !== c.m) n++;
+  return n;
+}
+function mpResetTick() {
+  const btn = mpEl('mp-reset');
+  if (!NET.active || state !== 'race' || !me || paused) { btn.classList.add('hidden'); NET.lostAt = 0; return }
+  const lost = mpLostWheels(me);
+  // Wall-clock time, not frames: a slow device must not delay the button.
+  if (!lost) NET.lostAt = 0;
+  else if (!NET.lostAt) NET.lostAt = performance.now();
+  const show = lost > 0 && performance.now() - (NET.lostAt || 0) >= MP_RESET_DELAY * 1000 && performance.now() >= (NET.resetLock || 0);
+  btn.classList.toggle('hidden', !show);
+  if (!show) return;
+  const label = (lost > 1 ? lost + ' wheels' : '1 wheel') + ' lost · press to rejoin the track';
+  const small = btn.lastElementChild;
+  if (small.textContent !== label) small.textContent = label;
+}
+function mpResetCar() {
+  if (!NET.active || state !== 'race' || !me) return;
+  const now = performance.now();
+  if (now < (NET.resetLock || 0)) return;
+  respawn(me);
+  me.ghostUntil = now + MP_GHOST_MS;
+  NET.resetLock = now + MP_RESET_LOCK_MS;
+  NET.lostAt = 0;
+  mpEl('mp-reset').classList.add('hidden');
+  mpSend({ type: 'respawn' });
+  toast('Car reset. Ghost for 3 seconds.');
+}
+mpEl('mp-reset').addEventListener('click', mpResetCar);
+
+// Taking the host role mid-race: AI cars were simulated by the old host, so this
+// client simulates them from now on. Other humans keep sending their own cars.
+function mpTakeOverHost() {
+  for (const c of cars) {
+    if (c.slot === NET.slot) { c.remote = false; c.human = true; c.ai = false; continue }
+    if (NET.humanSlots.includes(c.slot)) { c.remote = true; c.human = true; c.ai = false; continue }
+    c.remote = false; c.human = false; c.ai = true;
+    c.nb = []; c.lastSq = 0; c.lane = c.off || 0; c.skill = df * .98; c.stk = 0;
+  }
+}
+
 const mpRestartQueue = []; let mpRestartCurrent = null;
 function mpDisplayRestartRequest() {
   if (!NET.active || !NET.isHost || mpRestartCurrent || !mpRestartQueue.length) return;

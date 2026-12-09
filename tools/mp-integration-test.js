@@ -132,17 +132,34 @@ function client(tag) {
   ok(!!hitA && pair && hitA.j > 0 && Math.abs(Math.abs(hitA.nz) - 1) < 1e-6, 'server emits an authoritative hit', hitA);
   ok(!!hitA && !!hitB && hitA.id === hitB.id, 'both clients get the same collision event');
 
-  // 12. host disconnect closes the room and removes it from the browser
+  // 11b. reset to the track: the ghost window is set by the server
+  const rsT = Date.now();
+  B.send({ type: 'respawn' });
+  const rs = await B.take('respawned', 1500);
+  ok(!!rs && rs.slot === 1 && rs.until - rsT > 2000 && rs.until - rsT < 3600, 'server grants a ghost window after a reset', rs && rs.until - rsT);
+  B.send({ type: 'respawn' });
+  const rsErr = await B.take('error', 1500);
+  ok(!!rsErr && /Wait a moment/.test(rsErr.message), 'reset is rate limited', rsErr);
+
+  // 12. the host leaves: the guest takes over, so the room and the race carry on
+  const playersBefore = (await (async () => { B.send({ type: 'list' }); const r = await B.take('rooms'); return r && r.rooms.find(x => x.code === code)?.players; })());
+  ok(playersBefore === 2, 'both drivers are still in the room before the host leaves', playersBefore);
   A.close();
-  const leftB = await B.take('left', 3000);
-  ok(!!leftB && leftB.reason === 'host_left', 'guest told when the host leaves', leftB);
-  await sleep(300);
-  await B.drain(300); // drop rooms messages pushed before the host left
+  const hostB = await B.take('host', 3000);
+  ok(!!hostB && hostB.slot === 1 && hostB.hostSlot === 1, 'the guest is told it is the new host', hostB);
+  let leftB = null;
+  for (let i = 0; i < 40 && !leftB; i++) { const m = await B.take('player_left', 100); if (m && m.slot === 0) leftB = m; }
+  ok(!!leftB && leftB.hostSlot === 1, 'the leaving host car becomes an AI car', leftB);
+  await B.drain(300); // drop roster/rooms messages pushed before the host left
   B.send({ type: 'list' });
   const after = await B.take('rooms');
-  ok(!!after && !after.rooms.some(r => r.code === code), 'room removed from the browser after the host left', after && after.rooms.length);
+  const kept = after && after.rooms.find(r => r.code === code);
+  ok(!!kept && kept.host === 'Meyer' && kept.players === 1, 'room stays listed with the new host', kept);
+  B.send({ type: 'pause', paused: true });
+  const pausedB = await B.take('pause_state', 1500);
+  ok(!!pausedB && pausedB.paused === true, 'the new host can control the room', pausedB);
   B.close();
-  await sleep(200);
+  await sleep(400);
 
   // 13. A reloaded tab drops its old connection, so it can join again at once.
   const open = c => (c.ws.readyState === 1 ? Promise.resolve() : new Promise(r => c.ws.on('open', r)));

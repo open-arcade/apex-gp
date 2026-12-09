@@ -20,11 +20,16 @@ const CHAT_WINDOW_MS = 6000;
 const CHAT_HISTORY = 40;
 
 // Server-side collision authority for human vs human contacts.
-const HIT_RADIUS = 2.7;
-const HIT_CLOSING = 4;          // m/s of closing speed needed to count as a hit
+const HIT_RADIUS = 2.6;
+const HIT_CLOSING = 3;          // m/s of closing speed needed to count as a hit
 const HIT_COOLDOWN_MS = 500;    // same pair cannot hit twice inside this window
 const PHYS_TICK_MS = 60;
 const START_GRACE_MS = 2500;    // no contact events right after lights-out
+
+// Back-to-the-track reset: the car is a ghost (no car-to-car contact) for a
+// moment after the reset, on every screen.
+const RESPAWN_GHOST_MS = 3000;
+const RESPAWN_COOLDOWN_MS = 4000;
 
 const rooms = new Map();
 
@@ -60,7 +65,7 @@ function cleanText(v, max) {
 function roster(room) {
   return [...room.players.values()].map(p => ({ slot: p.slot, name: p.name, ready: p.ready, lv: p.lv }));
 }
-function rosterMsg(room) { return { type: 'roster', players: roster(room), collisions: room.collisions }; }
+function rosterMsg(room) { return { type: 'roster', players: roster(room), collisions: room.collisions, hostSlot: room.hostSlot }; }
 function broadcast(room, data, except = null) {
   const st = Date.now();
   data.st = st;
@@ -169,12 +174,15 @@ function physicsTick() {
     if (!room.started || room.phase !== 'racing' || !room.collisions || room.paused) continue;
     if (!room.goAt || now < room.goAt + START_GRACE_MS) continue;
     const list = [...room.snap.entries()];
+    // A car that just reset is a ghost: no contact events for it.
+    const ghosted = new Set();
+    for (const [slot, p] of room.players) if (p.ghostUntil && now < p.ghostUntil) ghosted.add(slot);
     for (let i = 0; i < list.length; i++) {
       const [sa, a] = list[i];
-      if (now - a.t > 400) continue;
+      if (now - a.t > 400 || ghosted.has(sa)) continue;
       for (let k = i + 1; k < list.length; k++) {
         const [sb, b] = list[k];
-        if (now - b.t > 400) continue;
+        if (now - b.t > 400 || ghosted.has(sb)) continue;
         const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
         if (d >= HIT_RADIUS || d < 1e-3) continue;
         const nx = dx / d, nz = dz / d, av = worldVel(a), bv = worldVel(b);
@@ -184,7 +192,8 @@ function physicsTick() {
         if (now - last < HIT_COOLDOWN_MS) continue;
         room.hits.set(key, now);
         room.hitSeq++;
-        const j = Math.min(18, Math.abs(closing) * 0.55);
+        // A solid push, matched to the client impulse, so both cars really move apart.
+        const j = Math.min(20, Math.abs(closing) * 0.9);
         broadcast(room, {
           type: 'hit', id: room.round + '-' + room.hitSeq,
           a: sa, b: sb, nx: +nx.toFixed(3), nz: +nz.toFixed(3), j: +j.toFixed(2),
@@ -203,21 +212,40 @@ setInterval(() => {
 
 function detach(ws) {
   const room = ws.room; if (!room) return;
-  const player = room.players.get(ws.slot);
+  const slot = ws.slot;
+  const player = room.players.get(slot);
   const name = player ? player.name : 'A driver';
-  if (player) room.players.delete(ws.slot);
+  if (player) room.players.delete(slot);
+  room.snap.delete(slot);
   ws.room = null; ws.slot = null;
-  if (room.hostSlot === player?.slot) {
-    clearTimeout(room.goTimer);
-    for (const p of room.players.values()) send(p.ws, { type: 'left', reason: 'host_left' });
-    rooms.delete(room.code); scheduleRooms(); return;
+  // An empty room has nothing left to keep.
+  if (!room.players.size) { clearTimeout(room.goTimer); rooms.delete(room.code); scheduleRooms(); return; }
+
+  // The host left: the longest-standing driver takes the room over, so the race
+  // and the chat carry on. The host role is a slot number, never a fixed 0.
+  let newHost = null;
+  if (room.hostSlot === slot) {
+    newHost = [...room.players.values()].sort((a, b) => a.slot - b.slot)[0];
+    room.hostSlot = newHost.slot;
+    newHost.ready = true;
+    if (room.paused && room.pauseReason === 'host_hidden') {
+      room.paused = false; room.pauseReason = null;
+      broadcast(room, { type: 'pause_state', paused: false, reason: null });
+    }
   }
-  if (room.players.size) {
-    room.snap.delete(ws.slot);
-    broadcast(room, { type: 'chat_sys', text: name + ' left the lobby', ts: Date.now() });
-    broadcast(room, { type: 'player_left', slot: player?.slot, players: roster(room) });
-    maybeLaunch(room);
-  } else { clearTimeout(room.goTimer); rooms.delete(room.code); }
+  broadcast(room, { type: 'chat_sys', text: name + ' left the lobby', ts: Date.now() });
+  // The new host hears about it first, so it can take over the leaving car as a
+  // local AI car before the 'player_left' message turns that car into an AI one.
+  if (newHost) {
+    send(newHost.ws, {
+      type: 'host', slot: newHost.slot, hostSlot: newHost.slot, round: room.round,
+      paused: room.paused, players: roster(room),
+    });
+    broadcast(room, { type: 'chat_sys', text: newHost.name + ' is now the host', ts: Date.now() });
+  }
+  broadcast(room, { type: 'player_left', slot, players: roster(room), hostSlot: room.hostSlot });
+  broadcast(room, rosterMsg(room));
+  maybeLaunch(room);
   scheduleRooms();
 }
 
@@ -281,7 +309,7 @@ wss.on('connection', ws => {
       rooms.set(roomCode, room); ws.room = room; ws.slot = 0;
       scheduleRooms();
       return send(ws, {
-        type: 'created', code: roomCode, slot: 0, host: true, ready: true, collisions: room.collisions,
+        type: 'created', code: roomCode, slot: 0, host: true, hostSlot: 0, ready: true, collisions: room.collisions,
         players: roster(room), config: room.config, chat: [],
       });
     }
@@ -299,7 +327,7 @@ wss.on('connection', ws => {
       };
       room.players.set(slot, player); ws.room = room; ws.slot = slot;
       send(ws, {
-        type: 'joined', code: room.code, slot, host: false, ready: false, collisions: room.collisions,
+        type: 'joined', code: room.code, slot, host: false, hostSlot: room.hostSlot, ready: false, collisions: room.collisions,
         players: roster(room), config: room.config, chat: room.chat.slice(),
       });
       broadcast(room, rosterMsg(room), ws);
@@ -360,6 +388,16 @@ wss.on('connection', ws => {
     if (m.type === 'loaded') {
       if (Number(m.round) !== room.round) return;
       room.loaded.add(ws.slot); return maybeLaunch(room);
+    }
+    // Back to the middle of the track with full health. The client moves its own car;
+    // the server records the ghost window so nobody can hit it and relays that to all.
+    if (m.type === 'respawn') {
+      if (!room.started) return error(ws, 'The race has not started yet.');
+      const now = Date.now();
+      if (now - (player.lastRespawn || 0) < RESPAWN_COOLDOWN_MS) return error(ws, 'Wait a moment before the next reset.');
+      player.lastRespawn = now;
+      player.ghostUntil = now + RESPAWN_GHOST_MS;
+      return broadcast(room, { type: 'respawned', slot: ws.slot, round: room.round, until: player.ghostUntil });
     }
     if (m.type === 'pause') {
       if (!room.started) return error(ws, 'The race has not started yet.');
